@@ -1,6 +1,6 @@
 # ADR-0001: Druckpfad – Port, Übergabe und Zuordnung zur Sitzung
 
-- **Status:** Vorgeschlagen. Die endgültige Entscheidung fällt nach dem Spike in Phase 2, siehe „Hypothesen“.
+- **Status:** Vorgeschlagen. Variante C ist als Spike-Ziel freigegeben (2026-12-15). Die endgültige Entscheidung fällt nach dem Spike.
 - **Datum:** 2026-12-15
 - **Betrifft:** Einstiegspunkt 2 („Virtueller Drucker *PDF an Outlook*“)
 
@@ -119,4 +119,4 @@ Der Benutzer druckt mit MPTPDF in eine Datei und wählt danach im Explorer „Se
 | H10 | Lassen sich die Warteschlangen mit WPP (Win11 24H2+/Server 2025) überhaupt anlegen, und funktionieren sie dort? | Zukunftsfestigkeit, F8 |
 | H11 | Der Agent startet über `HKLM\…\Run` in Vollbild-Desktop- und in **RemoteApp**-Sitzungen. | Autostart, F11 |
 
-Den genauen Ablauf (welche VM, welche Befehle) liefere ich in Phase 2. Auf dem Entwicklungsrechner wird nichts installiert.
+Ablauf, Befehle und Entscheidungsregeln: [docs/spike/phase2-spike.md](../spike/phase2-spike.md). Auf dem Entwicklungsrechner wird nichts installiert.

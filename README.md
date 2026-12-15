@@ -10,7 +10,7 @@ Es gibt zwei Einstiegspunkte:
 
 ## Projektstand
 
-**Phase 1: Analyse und Design.** Es gibt noch keinen Produktivcode.
+**Phase 2: Spike** (Variante C freigegeben). Es gibt noch keinen Produktivcode. Der Wegwerf-Code liegt unter [`spike/`](spike/), die Testanleitung für die VMs unter [docs/spike/phase2-spike.md](docs/spike/phase2-spike.md).
 
 | Dokument | Inhalt |
 |---|---|
