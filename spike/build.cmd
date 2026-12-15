@@ -9,7 +9,7 @@ if not exist "%CSC%" (
   exit /b 1
 )
 if not exist "%~dp0out" mkdir "%~dp0out"
-"%CSC%" /nologo /target:exe /platform:anycpu /optimize+ /warnaserror+ ^
+"%CSC%" /nologo /target:exe /platform:anycpu /optimize+ /warnaserror+ /codepage:65001 ^
   /out:"%~dp0out\SpoolProbe.exe" ^
   /r:System.Drawing.dll /r:System.IO.Compression.dll ^
   "%~dp0SpoolProbe.cs"

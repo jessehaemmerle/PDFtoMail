@@ -1,5 +1,5 @@
 // =====================================================================================
-//  SpoolProbe – WEGWERF-SPIKE fuer Phase 2 (ADR-0001, Variante C). KEIN Produktivcode.
+//  SpoolProbe - WEGWERF-SPIKE fuer Phase 2 (ADR-0001, Variante C). KEIN Produktivcode.
 //
 //  Prueft auf einer TEST-VM, ob ein Standardbenutzer
 //    - Auftraege einer angehaltenen MPTPDF-Warteschlange sieht und benachrichtigt wird (H1),
@@ -7,8 +7,7 @@
 //    - fremde Auftraege NICHT lesen/loeschen kann (H3),
 //    - XPS per XPS_PASS + pOutputFile dialogfrei zu PDF rendern kann (H4),
 //    - seinen Auftrag loeschen kann (H5),
-//    - unter RDS-Last nur eigene Auftraege korrekt verarbeitet (H6/H7),
-//    - als Aufraeum-Aufgabe (LOCAL SERVICE + Task-SID) alte Auftraege loeschen kann (F7).
+//    - unter RDS-Last nur eigene Auftraege korrekt verarbeitet (H6).
 //
 //  Bewusst C# 5, damit es mit dem in Windows enthaltenen csc.exe gebaut werden kann
 //  (siehe build.cmd). Kein Outlook, kein Netzwerk.
@@ -37,7 +36,6 @@ namespace PtoSpike
         public const uint JOB_CONTROL_DELETE = 5;
         public const uint PRINTER_STATUS_PAUSED = 0x1;
         public const int ERROR_INSUFFICIENT_BUFFER = 122;
-        public const int ERROR_ALREADY_EXISTS = 183;
         public const uint WAIT_OBJECT_0 = 0;
         public static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
 
@@ -130,22 +128,6 @@ namespace PtoSpike
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool CloseHandle(IntPtr hObject);
 
-        [DllImport("kernel32.dll", EntryPoint = "CreateBoundaryDescriptorW", SetLastError = true, CharSet = CharSet.Unicode)]
-        public static extern IntPtr CreateBoundaryDescriptor(string name, uint flags);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern bool AddSIDToBoundaryDescriptor(ref IntPtr boundaryDescriptor, IntPtr requiredSid);
-
-        [DllImport("kernel32.dll", EntryPoint = "CreatePrivateNamespaceW", SetLastError = true, CharSet = CharSet.Unicode)]
-        public static extern IntPtr CreatePrivateNamespace(IntPtr lpPrivateNamespaceAttributes,
-            IntPtr lpBoundaryDescriptor, string lpAliasPrefix);
-
-        [DllImport("kernel32.dll", EntryPoint = "OpenPrivateNamespaceW", SetLastError = true, CharSet = CharSet.Unicode)]
-        public static extern IntPtr OpenPrivateNamespace(IntPtr lpBoundaryDescriptor, string lpAliasPrefix);
-
-        [DllImport("kernel32.dll", EntryPoint = "CreateMutexW", SetLastError = true, CharSet = CharSet.Unicode)]
-        public static extern IntPtr CreateMutex(IntPtr lpMutexAttributes, bool bInitialOwner, string lpName);
-
         public static Win32Exception Error(string what)
         {
             int code = Marshal.GetLastWin32Error();
@@ -213,9 +195,7 @@ namespace PtoSpike
                 switch (cmd)
                 {
                     case "whoami": return CmdWhoAmI(flags.ContainsKey("log"));
-                    case "status": return CmdStatus();
                     case "list": return CmdList();
-                    case "watch": return CmdWatch(IntFlag(flags, "seconds", 120));
                     case "read": Need(pos, 3); return CmdRead(uint.Parse(pos[1]), pos[2]);
                     case "inspect": Need(pos, 2); return CmdInspect(pos[1], pos.Count > 2 ? pos[2] : null);
                     case "render": Need(pos, 3); return CmdRender(pos[1], pos[2], Flag(flags, "datatype", "XPS_PASS"), flags.ContainsKey("with-pages"));
@@ -224,9 +204,6 @@ namespace PtoSpike
                     case "process": return CmdProcess(IntFlag(flags, "minutes", 10), flags.ContainsKey("probe-foreign"),
                                                        Flag(flags, "datatype", "XPS_PASS"), flags.ContainsKey("with-pages"));
                     case "probe-foreign": Need(pos, 2); return CmdProbeForeign(uint.Parse(pos[1]), flags.ContainsKey("try-delete"));
-                    case "squat-ns": Need(pos, 2); return CmdSquatNamespace(pos[1], IntFlag(flags, "seconds", 600));
-                    case "owner": Need(pos, 2); return CmdOwner(pos[1]);
-                    case "purge": return CmdPurge(IntFlag(flags, "older-than-minutes", 60));
                     case "cleanup": return CmdCleanup();
                     default: return Usage();
                 }
@@ -242,7 +219,7 @@ namespace PtoSpike
         {
             switch (name.ToLowerInvariant())
             {
-                case "hold": case "render": case "seconds": case "minutes": case "pages": case "datatype": case "older-than-minutes": return true;
+                case "hold": case "render": case "seconds": case "minutes": case "pages": case "datatype": return true;
                 default: return false;
             }
         }
@@ -252,19 +229,14 @@ namespace PtoSpike
             Console.Error.WriteLine(
 @"SpoolProbe (Spike, kein Produktivcode)
   whoami [--log]                     Sitzung, Benutzer, OS, .NET, Outlook-Registrierung
-  status                             Zustand der Spike-Warteschlangen
   list                               Auftraege der Halte-Warteschlange
-  watch [--seconds N]                Aenderungsbenachrichtigungen beobachten (H1)
   read <jobId> <ziel.xps>            eigenen Auftrag per ReadPrinter lesen (H2)
   inspect <datei.xps> [marker]       XPS pruefen (ZIP, FixedPages, Marker)
   render <quelle.xps> <ziel.pdf> [--datatype XPS_PASS] [--with-pages]   (H4)
   delete <jobId>                     eigenen Auftrag loeschen (H5)
   submit <anzahl> [--pages N]        Testauftraege mit Marker drucken
-  process [--minutes N] [--probe-foreign] [--datatype X] [--with-pages] (H6/H7)
+  process [--minutes N] [--probe-foreign] [--datatype X] [--with-pages] (H1/H6)
   probe-foreign <jobId> [--try-delete]   fremden Auftrag lesen/loeschen versuchen (H3)
-  squat-ns <SID> [--seconds N]       privaten Namespace mit fremder SID anlegen versuchen
-  owner <pfad>                       Besitzer und SDDL einer Datei (H9)
-  purge [--older-than-minutes N]     ALLE Auftraege der Halte-Warteschlange aelter als N Minuten loeschen (F7)
   cleanup                            eigene Spike-Temp-Dateien loeschen
 Optionen: --hold ""Name"" --render ""Name""");
             return 2;
@@ -340,30 +312,6 @@ Optionen: --hold ""Name"" --render ""Name""");
             return v == null ? "" : v.ToString();
         }
 
-        private static int CmdStatus()
-        {
-            foreach (string q in new[] { _hold, _render })
-            {
-                IntPtr h;
-                if (!Native.OpenPrinter(q, out h, IntPtr.Zero))
-                {
-                    Console.WriteLine("[" + q + "] nicht vorhanden/nicht zugreifbar: " + Native.Error("OpenPrinter").Message);
-                    continue;
-                }
-                try
-                {
-                    var pi = GetPrinterInfo2(h);
-                    bool paused = (pi.Status & Native.PRINTER_STATUS_PAUSED) != 0;
-                    string line = string.Format("[{0}] Treiber={1} Port={2} Datentyp={3} Status=0x{4:X} Angehalten={5} Auftraege={6} Attribute=0x{7:X}",
-                        q, pi.pDriverName, pi.pPortName, pi.pDatatype, pi.Status, paused, pi.cJobs, pi.Attributes);
-                    Console.WriteLine(line);
-                    Log("status", "", "", "", "OK", line, 0);
-                }
-                finally { Native.ClosePrinter(h); }
-            }
-            return 0;
-        }
-
         private static int CmdList()
         {
             var jobs = EnumJobs(_hold);
@@ -376,19 +324,6 @@ Optionen: --hold ""Name"" --render ""Name""");
                 Log("list", j.Id.ToString(), j.Document, j.User, "OK", JobInfo.DecodeStatus(j.Status) + " Datentyp=" + j.Datatype + " Maschine=" + j.Machine, 0);
             }
             Console.WriteLine(jobs.Count + " Auftrag/Auftraege.");
-            return 0;
-        }
-
-        private static int CmdWatch(int seconds)
-        {
-            RunWatchLoop(seconds, delegate(string source)
-            {
-                var jobs = EnumJobs(_hold);
-                var sb = new StringBuilder();
-                foreach (var j in jobs) sb.Append(j.Id + ":" + j.User + ":" + JobInfo.DecodeStatus(j.Status) + "; ");
-                if (source != "poll" || jobs.Count > 0)
-                    Log("watch", "", "", "", source, jobs.Count + " Auftraege " + sb, 0);
-            });
             return 0;
         }
 
@@ -447,7 +382,7 @@ Optionen: --hold ""Name"" --render ""Name""");
                         {
                             page++;
                             e.Graphics.DrawString(m, font, Brushes.Black, 50, 50);
-                            e.Graphics.DrawString("Seite " + page + " von " + pages + " ÄÖÜäöüß €",
+                            e.Graphics.DrawString("Seite " + page + " von " + pages + " \u00C4\u00D6\u00DC\u00E4\u00F6\u00FC\u00DF \u20AC",
                                 font, Brushes.Black, 50, 90);
                             e.HasMorePages = page < pages;
                         };
@@ -462,14 +397,10 @@ Optionen: --hold ""Name"" --render ""Name""");
         private static int CmdProcess(int minutes, bool probeForeign, string datatype, bool withPages)
         {
             string me = Environment.UserName;
-            IntPtr ns = OpenOrCreateUserNamespace(WindowsIdentity.GetCurrent().User);
-            Log("process", "", "", me, ns == IntPtr.Zero ? "WARN" : "OK",
-                ns == IntPtr.Zero ? "privater Namespace nicht verfuegbar, Verarbeitung ohne Sitzungs-Sperre" : "privater Namespace bereit", 0);
-
-            var handled = new Dictionary<string, IntPtr>();
+            var handled = new HashSet<string>();
             var probed = new HashSet<string>();
             bool warnedNotPaused = false;
-            int ok = 0, failed = 0, claimedElsewhere = 0;
+            int ok = 0, failed = 0;
 
             RunWatchLoop(minutes * 60, delegate(string source)
             {
@@ -480,7 +411,7 @@ Optionen: --hold ""Name"" --render ""Name""");
                 }
                 foreach (var job in EnumJobs(_hold))
                 {
-                    if (handled.ContainsKey(job.Key)) continue;
+                    if (handled.Contains(job.Key)) continue;
                     bool mine = string.Equals(job.User, me, StringComparison.OrdinalIgnoreCase);
                     if (!mine)
                     {
@@ -489,20 +420,11 @@ Optionen: --hold ""Name"" --render ""Name""");
                     }
                     if ((job.Status & (0x8u /*SPOOLING*/ | 0x4u /*DELETING*/)) != 0) continue;
 
-                    IntPtr claim = ClaimJob(ns, job.Key);
-                    if (ns != IntPtr.Zero && claim == IntPtr.Zero)
-                    {
-                        handled[job.Key] = IntPtr.Zero;
-                        claimedElsewhere++;
-                        Log("process", job.Id.ToString(), job.Document, job.User, "SKIP", "bereits von anderer Sitzung beansprucht", 0);
-                        continue;
-                    }
-                    handled[job.Key] = claim;
+                    handled.Add(job.Key);
                     if (ProcessOne(job, datatype, withPages)) ok++; else failed++;
                 }
             });
-            foreach (var h in handled.Values) if (h != IntPtr.Zero) Native.CloseHandle(h);
-            Log("process", "", "", me, "SUMMARY", "ok=" + ok + " fehler=" + failed + " andere_sitzung=" + claimedElsewhere, 0);
+            Log("process", "", "", me, "SUMMARY", "ok=" + ok + " fehler=" + failed, 0);
             return failed == 0 ? 0 : 1;
         }
 
@@ -582,66 +504,6 @@ Optionen: --hold ""Name"" --render ""Name""");
                 }
             }
             return denied;
-        }
-
-        private static int CmdSquatNamespace(string sid, int seconds)
-        {
-            IntPtr ns = OpenOrCreateUserNamespace(new SecurityIdentifier(sid));
-            Log("squat-ns", "", "", "", ns == IntPtr.Zero ? "DENIED" : "!!! ANGELEGT/GEOEFFNET !!!", "Namespace mit SID " + sid, 0);
-            if (ns != IntPtr.Zero)
-            {
-                Console.WriteLine("Halte Namespace " + seconds + " s offen ...");
-                Thread.Sleep(seconds * 1000);
-            }
-            return 0;
-        }
-
-        private static int CmdOwner(string path)
-        {
-            var sec = File.GetAccessControl(path);
-            string owner;
-            try { owner = sec.GetOwner(typeof(NTAccount)).ToString(); }
-            catch (IdentityNotMappedException) { owner = sec.GetOwner(typeof(SecurityIdentifier)).ToString(); }
-            string info = "Besitzer=" + owner + " Groesse=" + new FileInfo(path).Length + " SDDL=" +
-                          sec.GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access);
-            Log("owner", "", path, "", "OK", info, 0);
-            return 0;
-        }
-
-        private static int CmdPurge(int olderThanMinutes)
-        {
-            var id = WindowsIdentity.GetCurrent();
-            Log("purge", "", "", id.Name, "START", "aelter als " + olderThanMinutes + " min, Token-SIDs: " + DescribeGroups(id), 0);
-            DateTime limit = DateTime.UtcNow.AddMinutes(-olderThanMinutes);
-            int deleted = 0, failed = 0;
-            foreach (var j in EnumJobs(_hold))
-            {
-                if (j.SubmittedUtc == DateTime.MinValue || j.SubmittedUtc > limit) continue;
-                try
-                {
-                    DeleteJob(_hold, j.Id);
-                    deleted++;
-                    Log("purge", j.Id.ToString(), "", j.User, "OK", "geloescht, Eingang " + j.SubmittedUtc.ToString("o"), 0);
-                }
-                catch (Win32Exception ex)
-                {
-                    failed++;
-                    Log("purge", j.Id.ToString(), "", j.User, "FAIL", ex.Message, 0);
-                }
-            }
-            Log("purge", "", "", id.Name, "SUMMARY", "geloescht=" + deleted + " fehler=" + failed, 0);
-            return failed == 0 ? 0 : 1;
-        }
-
-        private static string DescribeGroups(WindowsIdentity id)
-        {
-            var sb = new StringBuilder();
-            foreach (var g in id.Groups)
-            {
-                string v = g.Value;
-                if (v.StartsWith("S-1-5-87-") || v.StartsWith("S-1-5-80-") || v == "S-1-5-19") sb.Append(v + " ");
-            }
-            return sb.Length == 0 ? "(keine Dienst-/Task-SID)" : sb.ToString().Trim();
         }
 
         private static int CmdCleanup()
@@ -850,38 +712,6 @@ Optionen: --hold ""Name"" --render ""Name""");
                 if (notify) Native.FindClosePrinterChangeNotification(hChange);
                 Native.ClosePrinter(hPrinter);
             }
-        }
-
-        // ------------------------------------------------------------------ Sitzungs-Sperre
-
-        private static IntPtr OpenOrCreateUserNamespace(SecurityIdentifier sid)
-        {
-            IntPtr boundary = Native.CreateBoundaryDescriptor("PTO-Spike-Boundary", 0);
-            if (boundary == IntPtr.Zero) { Log("namespace", "", "", "", "FAIL", Native.Error("CreateBoundaryDescriptor").Message, 0); return IntPtr.Zero; }
-            var bytes = new byte[sid.BinaryLength];
-            sid.GetBinaryForm(bytes, 0);
-            IntPtr pSid = Marshal.AllocHGlobal(bytes.Length);
-            Marshal.Copy(bytes, 0, pSid, bytes.Length);
-            // Boundary-Deskriptor und SID werden fuer die Prozesslaufzeit bewusst nicht freigegeben (Spike).
-            if (!Native.AddSIDToBoundaryDescriptor(ref boundary, pSid)) { Log("namespace", "", "", "", "FAIL", Native.Error("AddSIDToBoundaryDescriptor").Message, 0); return IntPtr.Zero; }
-
-            IntPtr ns = Native.CreatePrivateNamespace(IntPtr.Zero, boundary, "PTO-Spike");
-            if (ns != IntPtr.Zero) { Log("namespace", "", "", "", "OK", "angelegt fuer " + sid, 0); return ns; }
-            int err = Marshal.GetLastWin32Error();
-            ns = Native.OpenPrivateNamespace(boundary, "PTO-Spike");
-            if (ns != IntPtr.Zero) { Log("namespace", "", "", "", "OK", "geoeffnet (existierte, Create-Fehler " + err + ") fuer " + sid, 0); return ns; }
-            Log("namespace", "", "", "", "FAIL", "Create-Fehler " + err + ", " + Native.Error("OpenPrivateNamespace").Message, 0);
-            return IntPtr.Zero;
-        }
-
-        private static IntPtr ClaimJob(IntPtr ns, string jobKey)
-        {
-            if (ns == IntPtr.Zero) return IntPtr.Zero;
-            IntPtr m = Native.CreateMutex(IntPtr.Zero, true, "PTO-Spike\\Job-" + jobKey);
-            int err = Marshal.GetLastWin32Error();
-            if (m == IntPtr.Zero) { Log("claim", "", jobKey, "", "FAIL", Native.Error("CreateMutex").Message, 0); return IntPtr.Zero; }
-            if (err == Native.ERROR_ALREADY_EXISTS) { Native.CloseHandle(m); return IntPtr.Zero; }
-            return m;
         }
 
         // ------------------------------------------------------------------ Hilfen
