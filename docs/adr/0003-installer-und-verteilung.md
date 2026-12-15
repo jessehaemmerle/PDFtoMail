@@ -1,0 +1,50 @@
+# ADR-0003: Installer und Verteilung – WiX-MSI mit eigenem Setup-Helfer
+
+- **Status:** Vorgeschlagen
+- **Datum:** 2026-12-15
+
+## Kontext
+
+Gefordert sind eine stille Installation (`msiexec /i … /qn`), die Verteilung als Intune-Win32-App und per GPO-Softwareverteilung sowie eine saubere Deinstallation (Drucker, Port, Autostart, Dateien).
+
+## Entscheidung
+
+### MSI mit WiX Toolset, gepinnt als `dotnet tool`
+
+- Ein MSI pro Architektur: **x64** und **ARM64**. Ein x86-MSI gibt es nur bei Bedarf (F6). Per-Machine, `MajorUpgrade`, feste `UpgradeCode`.
+- **Lizenz:** WiX v4/v5 steht unter MS-RL. Ab WiX v6 gilt zusätzlich die „Open Source Maintenance Fee“-EULA von FireGiant für Organisationen mit Umsatz **[zu prüfen in Phase 5]**. Ich pinne die Version, die lizenzrechtlich passt, und dokumentiere das in der Abhängigkeitsliste.
+- **Keine WiX-Custom-Action-DLLs** (z. B. `WixQuietExec`, `util:` mit CA-Binaries) im MSI. Die FSF stuft MS-RL als **inkompatibel mit der GPL** ein, und das Repository steht unter GPLv3 (F12). Zudem gilt: weniger Fremdcode, der als SYSTEM läuft.
+
+### Drucker und Port: eigener Setup-Helfer statt PowerShell oder VBScript
+
+- `PrintToOutlook.Setup.exe` (C#, `net48`, mitsigniert) mit fest verdrahteten Verben `install-printers` und `remove-printers`. Er nutzt `AddPrinter`, `XcvData("AddPort")`, `SetPrinter(PRINTER_CONTROL_PAUSE)` und `DeletePrinter`.
+- Aufruf als **deferred Custom Action, `Impersonate="no"`**, mit **festen Argumenten**. Keine MSI-Property und keine Benutzereingabe fließt in die Kommandozeile.
+- Begründung gegen PowerShell: Constrained Language Mode bzw. AppLocker können PrintManagement-Cmdlets blockieren, und das Ergebnis ist schwerer zu testen. Begründung gegen VBScript (`prnport.vbs`): VBScript wird aus Windows entfernt.
+- Das MSI prüft vorab, ob der Treiber „Microsoft Print To PDF“ vorhanden ist. Fehlt er (Feature entfernt), bricht es mit einer verständlichen Meldung ab. **Den Treiber nachzuinstallieren ist nicht Aufgabe des MSI.**
+
+### Agent-Autostart: `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`
+
+- Der Eintrag startet `"C:\Program Files\PrintToOutlook\PrintToOutlook.exe" --agent` bei jeder interaktiven Anmeldung, auf RDS also in jeder Sitzung. Die Deinstallation entfernt ihn rückstandsfrei.
+- Alternativen: Eine geplante Aufgabe bei Anmeldung ist komplexer und bietet keinen Vorteil. Active Setup läuft nur einmal pro Benutzer und ist damit ungeeignet.
+- In RemoteApp-Sitzungen ist der Start des Run-Schlüssels **[ungetestet → H11]**.
+
+### Ereignisprotokoll
+
+- Die Quelle `PrintToOutlook` im Protokoll *Application* wird als reine Registry-Authoring angelegt (Message-DLL: `EventLogMessages.dll` des .NET Framework). Eine Custom Action ist dafür nicht nötig.
+
+### Deinstallation – was entfernt wird und was nicht
+
+| Entfernt durch MSI | Nicht durch MSI entfernbar |
+|---|---|
+| Programmdateien, Run-Eintrag, Ereignisquelle, beide Warteschlangen, Port, ggf. Aufräum-Aufgabe (F7) | Restdateien im `%TEMP%` einzelner Benutzer (per-user). Diese räumt der Agent beim nächsten Start nach X Minuten auf. Nach der Deinstallation bleiben sie bis zur normalen Temp-Bereinigung liegen. |
+| Angehaltene Aufträge der Halte-Warteschlange (werden mit der Warteschlange gelöscht) | Richtlinien unter `HKLM\SOFTWARE\Policies\PrintToOutlook` gehören der GPO bzw. Intune, nicht dem MSI |
+
+### Verteilung
+
+- **Intune Win32:** `install.cmd` (`msiexec /i PrintToOutlook-x64.msi /qn /norestart /l*v "%ProgramData%\PrintToOutlook\install.log"`), `uninstall.cmd` und als Erkennungsregel der MSI-Produktcode. Die Architektur-Zuordnung (x64 oder ARM64) läuft über Anforderungsregeln. Details folgen in `docs/deployment-intune.md` (Phase 5).
+- **GPO:** Softwareinstallation, Computerkonfiguration, „Zugewiesen“. Richtlinien kommen per ADMX/ADML.
+
+### Signierung (Vorbereitung)
+
+- Das Build-Skript signiert EXE und MSI per `signtool`. Zertifikat-Thumbprint bzw. -Quelle und Timestamp-URL kommen aus Parametern oder Umgebungsvariablen, **nichts davon liegt im Repository**.
+- Für AppLocker und WDAC genügt dann eine Publisher-Regel. Die Regeln dokumentiere ich in Phase 5/6. Zertifikatsquelle → F9.

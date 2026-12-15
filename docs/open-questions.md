@@ -1,0 +1,23 @@
+# Offene Fragen an den Auftraggeber (Phase 1)
+
+Zu jeder Frage steht meine Empfehlung, damit ein „ja, wie empfohlen“ als Antwort genügt.
+
+| ID | Frage | Empfehlung |
+|---|---|---|
+| **F1** | Ist **Variante C** (angehaltene Halte-Warteschlange + Re-Rendering im Benutzerkontext, ADR-0001) als Spike-Ziel freigegeben? Welche Test-VMs stehen zur Verfügung (mindestens: Windows 11 24H2 Client; Server 2022 oder 2025 als RDS-Host mit zwei Testbenutzern)? | Ja. Der Spike prüft zusätzlich A (H9) als Vergleich. |
+| **F2** | Dürfen Benutzer auf RDS-Hosts **mehrere gleichzeitige Sitzungen** haben (GPO „Benutzer auf eine Sitzung beschränken“ deaktiviert)? | Nein (Standard). Falls doch: Der Entwurf öffnet sich in der Sitzung, die den Auftrag zuerst beansprucht. Das ist dokumentiert und keine Sicherheitslücke. |
+| **F3** | Woher stammen die PDFs der Fachprogramme? Lokal/`%TEMP%`, **gemappte Netzlaufwerke**, UNC, **OneDrive-Ordner** (Known Folder Move)? OneDrive-Platzhalter und Dedup-Dateien sind technisch Reparse-Points und würden nach der Vorgabe abgelehnt. | Standard: nur lokal. UNC bzw. Netzlaufwerk per Richtlinie. Die Reparse-Tags von Cloud Files und Dedup per Richtlinie zulassen (echte Symlinks, Junctions und Mount-Points bleiben verboten). |
+| **F4** | Wird `--html` tatsächlich gebraucht? Welche HTML-Qualität liefern die Fachprogramme (wohlgeformt? `<br>` ohne Schließen?) und welche Elemente (Tabellen, Fettdruck, Links)? | Wenn möglich weglassen. Sonst ein eigener, strenger Sanitizer ohne Fremdbibliothek (nur kleine Allowlist, Ausgabe aus eigenem Baum). Bei „schmutzigem“ Real-World-HTML: HtmlSanitizer + AngleSharp (MIT), gepinnt. |
+| **F5** | Ist auf allen **Server-2019**-Sitzungshosts .NET Framework 4.8 installiert? | Falls nicht garantiert: Ziel `net472` (keine Codeänderung erwartet). |
+| **F6** | Gibt es noch **32-Bit-Windows-10**-Clients? | Nein, also nur MSIs für x64 und ARM64. |
+| **F7** | Aufräumen liegengebliebener Druckaufträge von Benutzern, die sich nicht mehr anmelden: (a) gar nicht (nur der eigene Agent räumt auf), (b) geplante Aufgabe als **LOCAL SERVICE** mit eigenem Task-SID, dem nur das Recht „Dokumente verwalten“ auf der Halte-Warteschlange gegeben wird, oder (c) als SYSTEM? | (b). Erfordert eine kurze Zusatzprüfung im Spike. |
+| **F8** | Ist **Windows Protected Print Mode** geplant bzw. auf Server 2025 oder Windows 11 24H2+ aktiv? | Im Spike prüfen (H10). Bei geplanter Einführung Variante D (PSA) langfristig vormerken. |
+| **F9** | Code-Signing: interne PKI oder öffentliche CA? Werden **AppLocker** oder **WDAC** eingesetzt (Audit oder Enforce)? Gibt es einen Timestamp-Server, den der Build-Rechner erreicht? | Signieren im Build-Skript per Zertifikats-Thumbprint aus dem Zertifikatsspeicher bzw. HSM. Keine Zertifikate im Repository. |
+| **F10** | Zusätzlicher Einstieg **„Senden an → PDF an Outlook“** im Explorer (praktisch kostenlos, kein Spooler)? | Ja, als Option im MSI (Feature, standardmäßig aus). |
+| **F11** | Werden auf den RDS-Hosts **RemoteApps** (statt Vollbild-Desktop) genutzt? | Für den Autostart relevant, H11 prüft es. |
+| **F12** | Das Repository steht unter **GPLv3**. Ist das gewollt? (Intern unkritisch. Bei Weitergabe an Dritte gelten die GPL-Pflichten. MS-RL-Komponenten wie WiX-Custom-Actions dürfen dann nicht mitverteilt werden, was ich ohnehin vermeide.) | Bestätigen oder auf eine permissive Lizenz (MIT) wechseln. Das ist eine Entscheidung des Rechteinhabers. |
+| **F13** | Lehnt der Benutzer die OMG-Abfrage beim Einsetzen des Texts ab (nur bei Virenschutz im Status „nicht gut“ oder bei restriktiver GPO), ist der Entwurf mit Anhang offen, aber ohne Text. Wie soll es dann weitergehen: (a) Meldung + Text in die Zwischenablage, (b) nur Meldung, (c) vor `Display()` `Body` setzen (dann ohne Signatur)? | (a) |
+| **F14** | Sollen Fachprogramme alternativ eine **Auftragsdatei** (`--request-file auftrag.json`) übergeben können, damit Betreff und Empfänger nicht in Kommandozeilen-Audits bzw. EDR-Logs landen? | Ja, wenn die Fachprogramme das können. Sonst `--body-file` und das Restrisiko dokumentieren. |
+| **F15** | Exit-Code beim erfolgreichen **EML-Fallback**: `0` (Mail angezeigt) oder ein eigener Code, damit Fachprogramme den Unterschied erkennen? | `0` = Entwurf in Outlook classic angezeigt, `1` = Entwurf per EML-Fallback geöffnet. Beides ist „Erfolg“, Fehler beginnen bei `10`. |
+| **F16** | Druckername fest **„PDF an Outlook“** oder je nach Systemsprache (`PDF to Outlook`)? Mehrsprachige RDS-Hosts? | Fest „PDF an Outlook“, per MSI-Property änderbar. |
+| **F17** | Sollen Vorgabeempfänger für den Druckpfad (`PrinterDefaultTo`) überhaupt angeboten werden? | Ja, per Richtlinie, standardmäßig leer. |
