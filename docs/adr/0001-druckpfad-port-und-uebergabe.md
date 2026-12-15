@@ -26,7 +26,7 @@ Anwendung ─▶ „PDF an Outlook“      Treiber Microsoft Print To PDF, Port 
                 │  Auftrag wartet (XPS)
 Agent des ◀─────┘  ReadPrinter("PDF an Outlook,Job N")   ← der Spooler lässt nur den Besitzer lesen
 Besitzers ─▶ „PrintToOutlook (Render)“  StartDocPrinter(XPS_PASS, Ausgabedatei = %TEMP%\…\<GUID>.pdf)
-           ─▶ Auftrag N löschen ─▶ PrintToOutlook.exe --from-printer <pdf>
+           ─▶ Auftrag N löschen ─▶ PrintToOutlook.exe --job <GUID-Ordner>
 ```
 
 - Die **Zugriffskontrolle macht der Spooler**: Ein Benutzer kann nur seine eigenen Aufträge lesen **[ungetestet → H3]**. Es gibt keinen gemeinsamen Ordner und keine eigene ACL-Logik.
@@ -34,9 +34,9 @@ Besitzers ─▶ „PrintToOutlook (Render)“  StartDocPrinter(XPS_PASS, Ausgab
 - Das PDF entsteht direkt im `%TEMP%` des Benutzers, geschrieben in seinem Kontext.
 - Es werden nur Inbox-Treiber, Inbox-Port und klassische winspool-Funktionen verwendet. `StartXpsPrintJob` ist „not supported“ ([dok.](https://learn.microsoft.com/windows/win32/api/xpsprint/nf-xpsprint-startxpsprintjob)) und wird nicht genutzt.
 
-**D – Print Support App (Win11).** Für jetzt abgelehnt: Windows 10 und Server 2019/2022 werden nicht unterstützt. D kommt nur in Frage, falls C unter WPP auf den Win11-Clients scheitert (H10).
+**D – Print Support App (Win11).** Für jetzt abgelehnt: Windows 10 und Server 2019/2022 werden nicht unterstützt. D kommt nur in Frage, falls C unter WPP auf den Win11-Clients scheitert (H10). Einen anderen Einstieg als den Drucker gibt es nicht, weil das Produkt nur den PDFMailer-Drucker ersetzt.
 
-**E – Rechtsklick „PDF an Outlook“ auf PDF-Dateien.** Wird zusätzlich gebaut (ein Registry-Eintrag, ruft die CLI auf). Das ist auch die Rückfallebene für WPP-Clients.
+Nebeneffekt von C: Wir haben das Dokument vor dem Rendern als XPS in der Hand. Dadurch lassen sich PDFMailer-Steuerzeichen auslesen und entfernen ([ADR-0005](0005-steuerzeichen.md)).
 
 ## Bewusste Vereinfachungen
 
@@ -56,5 +56,6 @@ Besitzers ─▶ „PrintToOutlook (Render)“  StartDocPrinter(XPS_PASS, Ausgab
 | H6 | Zwei Benutzer drucken parallel je 20 Aufträge auf RDS: keiner geht verloren, keiner wird vertauscht. |
 | H8 | Welche Metadaten fremder Aufträge (Dokumentname) sind sichtbar? (nur zur Information) |
 | H10 | Funktioniert C auf einem Win11-Client mit aktiviertem WPP? |
+| H12 | Text aus dem Fachprogramm (Steuerzeichen) steht lesbar im XPS (`Glyphs UnicodeString`). |
 
 Anleitung: [docs/spike/phase2-spike.md](../spike/phase2-spike.md).

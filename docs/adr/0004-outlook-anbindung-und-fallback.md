@@ -19,7 +19,7 @@
 
 ## Zuverlässigkeit
 
-- Bei „Outlook beschäftigt“ wiederholt ein OLE-`IMessageFilter` den Aufruf. Ein Gesamt-Timeout (Standard 60 s) beendet den Prozess mit Meldung und Exit-Code, hängen bleibt nichts. Der Agent startet für jede Mail die EXE neu (`--from-printer`), damit ein Hänger ihn nicht blockiert.
+- Bei „Outlook beschäftigt“ wiederholt ein OLE-`IMessageFilter` den Aufruf. Ein Gesamt-Timeout (Standard 60 s) beendet den Prozess mit Meldung und Exit-Code, hängen bleibt nichts. Der Agent startet für jede Mail einen eigenen Prozess (`--job`), damit ein Hänger ihn nicht blockiert.
 - Bei erhöhtem Token (Admin) oder nicht-interaktiver Sitzung bricht das Programm mit eigenem Exit-Code ab, weil COM zu einem nicht erhöhten Outlook dann scheitert **[ungetestet]**.
 
 ## Kein klassisches Outlook oder neues Outlook aktiv

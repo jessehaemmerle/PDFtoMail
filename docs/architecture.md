@@ -1,74 +1,67 @@
-# Architektur (schlanke Fassung)
+# Architektur
 
-**Leitlinie: so einfach wie möglich.** Es gibt eine EXE, eine Pipeline, wenige Einstellungen und keine optionalen Extras.
+**Ziel:** den PDFMailer-Drucker ersetzen. **Leitlinie:** so einfach wie möglich. Es gibt nur einen Einstieg, den Drucker.
 
 ## Komponenten
 
 ```mermaid
 flowchart LR
+  APP["Beliebige Anwendung"] -- "Drucken" --> HQ["„PDF an Outlook“<br/>MPTPDF · NUL: · angehalten"]
   subgraph Sitzung["Benutzersitzung (Standardbenutzer)"]
-    FP["Fachprogramm"] -- "--to --cc --subject --body-file --attach" --> EXE
-    RK["Rechtsklick auf PDF"] -- "--attach &lt;pdf&gt;" --> EXE
-    AG["PrintToOutlook.exe --agent<br/>(1 je Sitzung)"] -- "--from-printer &lt;pdf&gt;" --> EXE
-    EXE["PrintToOutlook.exe<br/>prüfen → private Kopie → Outlook"]
-    EXE -- "COM, ohne Send" --> OL["Outlook classic"]
+    AG["PrintToOutlook.exe --agent<br/>(1 je Sitzung)"]
+    W["PrintToOutlook.exe --job &lt;ordner&gt;<br/>(1 Prozess je Druckauftrag)"]
+    OL["Outlook classic"]
   end
-  APP["Beliebige Anwendung"] -- "Drucken" --> HQ["„PDF an Outlook“<br/>angehalten"]
-  HQ -- "nur eigene Aufträge" --> AG
-  AG -- "XPS → PDF ins eigene %TEMP%" --> RQ["„PrintToOutlook (Render)“"]
-  POL[("HKLM\SOFTWARE\Policies\PrintToOutlook")] --> EXE & AG
-  EXE & AG --> EVT[("Ereignisprotokoll")]
+  HQ -- "nur eigene Aufträge (Spooler-ACL)" --> AG
+  AG -- "XPS ohne Steuerzeichen → PDF" --> RQ["„PrintToOutlook (Render)“"]
+  RQ -- "PDF ins eigene %TEMP%" --> AG
+  AG --> W
+  W -- "COM, ohne Send" --> OL
+  POL[("HKLM\SOFTWARE\Policies\PrintToOutlook")] --> AG & W
+  AG & W --> EVT[("Ereignisprotokoll")]
 ```
 
-Alle drei Einstiege landen in **derselben Pipeline**:
+## Ablauf je Druckauftrag
 
-1. Kontext prüfen: Ist die Sitzung interaktiv, und ist das Programm **nicht** erhöht gestartet?
-2. Argumente prüfen: Adressen, Betreff und Text (Klartext).
-3. Anhänge prüfen und über dasselbe Datei-Handle in einen privaten Temp-Ordner kopieren.
-4. Ist klassisches Outlook verfügbar? Wenn nicht: Meldung, Exit-Code, Ende.
-5. Entwurf anlegen, `Display()`, Text vor die Signatur setzen, Kopien löschen.
+1. **Agent** (läuft in jeder Sitzung, wird über `HKLM\…\Run` gestartet) bemerkt einen neuen Auftrag **seines** Benutzers in der angehaltenen Warteschlange.
+2. Er liest den Auftrag (XPS) über die Spooler-API. Fremde Aufträge kann er nicht lesen, das verhindert der Spooler.
+3. **Steuerzeichen** werden aus dem XPS-Text gelesen und **aus dem XPS entfernt** ([ADR-0005](adr/0005-steuerzeichen.md)).
+4. Das bereinigte XPS wird über die Render-Warteschlange zu PDF gerendert, Ausgabe nach `%TEMP%\PrintToOutlook\<GUID>\<Dokumentname>.pdf`. Danach wird der Originalauftrag gelöscht.
+5. Der Agent startet für die Mail einen eigenen Prozess (`--job <ordner>`). Er übergibt nur den Pfad des selbst angelegten GUID-Ordners, darin liegen PDF und die geprüften Mail-Daten. So blockiert ein hängendes Outlook den Agenten nicht.
+6. Der Mail-Prozess prüft die Werte (Adressen, Betreff, Text), legt den Entwurf an, ruft `Display()` auf, setzt den Text vor die Signatur und löscht den Ordner.
+
+Ist kein klassisches Outlook verfügbar (oder das neue Outlook aktiv), erscheint eine Meldung, und das PDF bleibt im Temp-Ordner, bis der Benutzer die Meldung schließt. Das Speichern woanders hin bietet die Meldung **nicht** an, um die Sache einfach zu halten.
 
 ## Projektstruktur (ab Phase 3)
 
 ```
-src/PrintToOutlook/          EXE (net48): CLI, --agent, --from-printer
+src/PrintToOutlook/          EXE (net48): --agent, --job
 src/PrintToOutlook.Setup/    Helfer für den Installer: Warteschlangen anlegen/entfernen
-tests/PrintToOutlook.Tests/  Unit-Tests
+tests/PrintToOutlook.Tests/  Unit-Tests (Steuerzeichen, Prüfungen, Fake-COM ohne Send)
 installer/                   WiX, install.cmd, uninstall.cmd
 policy/                      ADMX/ADML
 build.ps1                    reproduzierbarer Build, optional signieren
 ```
 
-## Kommandozeile
-
-```
-PrintToOutlook.exe [--to "a@b.at;c@d.at"] [--cc "..."] [--subject "..."]
-                   [--body "..." | --body-file "C:\...\text.txt"] --attach "C:\...\x.pdf" [--attach ...]
-```
-
-Der Text ist immer **Klartext**: Er wird HTML-escaped, und Zeilenumbrüche werden zu `<br>`. Exit-Code `0` = Entwurf angezeigt, Fehler ab `10`. Meldungen kommen auf Deutsch oder Englisch, je nach Systemsprache.
+Eine **öffentliche Kommandozeile für Fachprogramme gibt es nicht**. `--agent` und `--job` sind interne Modi.
 
 ## Richtlinien (HKLM\SOFTWARE\Policies\PrintToOutlook)
 
 | Wert | Standard | Zweck |
 |---|---|---|
-| `AllowUncPaths` | 0 | Anhänge von UNC-Pfaden bzw. Netzlaufwerken zulassen |
-| `MaxAttachmentSizeMB` | 25 | Obergrenze je Anhang |
-| `MaxAttachments` | 10 | Höchstzahl an Anhängen |
-| `OutlookTimeoutSeconds` | 60 | Gesamt-Timeout für Outlook |
-| `PrinterDefaultTo` / `PrinterDefaultCc` | leer | Vorgabeempfänger beim Drucken |
+| `DefaultTo` / `DefaultCc` | leer | Vorgabeempfänger, wenn das Dokument keine mitbringt |
 | `SendUsingAccount` | leer | Absenderkonto (Anzeigename oder SMTP-Adresse) |
+| `OutlookTimeoutSeconds` | 60 | Gesamt-Timeout für Outlook |
+| `MaxJobSizeMB` | 50 | Obergrenze je Druckauftrag |
 | `LogFile` | leer | optional zusätzlich eine Logdatei (sonst nur Ereignisprotokoll) |
 
-Es gibt **keine Benutzereinstellungen unter HKCU**. Damit kann auch nichts eine Richtlinie lockern.
+Benutzereinstellungen unter HKCU gibt es nicht.
 
-## Eingabeprüfung
+## Prüfung der Werte aus Steuerzeichen
 
-- **Pfade:** Die Datei wird einmal geöffnet (Schreiben und Löschen durch andere gesperrt). Prüfen und Kopieren laufen über dieses Handle, damit niemand die Datei zwischendurch austauschen kann.
-  - Abgelehnt werden: Gerätepfade, ADS (`:` nach dem Laufwerksbuchstaben) sowie **umleitende Reparse-Points** (Symlink, Junction, Mount-Point) auf jeder Pfadkomponente.
-  - Ohne Richtlinie ebenfalls abgelehnt: UNC-Pfade und Netzlaufwerke.
-  - **OneDrive-Dateien sind erlaubt**. Ihr Reparse-Point leitet nicht um, und wir lesen den Inhalt ohnehin selbst. Das ist eine bewusste Auslegung der Vorgabe, damit der Rechtsklick in OneDrive-Ordnern funktioniert.
-- **PDF:** `%PDF-` am Dateianfang (in den ersten 1024 Bytes), Größe und Anzahl laut Richtlinie.
-- **Adressen:** Trennung an `;` und `,`, jedes Element mit `System.Net.Mail.MailAddress` geprüft, nur reine Adressen.
+Die Werte stammen aus dem Dokumentinhalt, also potenziell aus Kundendaten. Sie werden deshalb streng geprüft:
+
+- **Adressen:** Trennung an `;` und `,`, jedes Element mit `System.Net.Mail.MailAddress` geprüft, nur reine Adressen, höchstens 50. Ungültige Adressen werden **nicht** übernommen, und es erscheint ein Hinweis.
 - **Betreff:** Steuerzeichen inkl. CR/LF werden entfernt, Länge ≤ 255.
-- **Text:** `--body-file` als UTF-8 mit oder ohne BOM, ungültiges UTF-8 führt zu einem Fehler, Größenlimit 1 MB. Danach wird der Text HTML-escaped.
+- **Text:** Klartext, HTML-escaped, Zeilenumbrüche werden zu `<br>`, Länge begrenzt.
+- **Dateiname des PDFs:** aus dem Dokumentnamen bzw. Steuerzeichen, auf erlaubte Zeichen reduziert, ohne reservierte Namen, Endung `.pdf`.

@@ -1,6 +1,6 @@
-# Threat Model (STRIDE) – schlanke Fassung
+# Threat Model (STRIDE)
 
-Bezieht sich auf [architecture.md](architecture.md) und [ADR-0001](adr/0001-druckpfad-port-und-uebergabe.md) (Variante C). Aussagen über Windows- bzw. Outlook-Verhalten sind **[ungetestet]**, solange der Spike sie nicht belegt.
+Bezieht sich auf [architecture.md](architecture.md), [ADR-0001](adr/0001-druckpfad-port-und-uebergabe.md) (Variante C) und [ADR-0005](adr/0005-steuerzeichen.md) (Steuerzeichen). Aussagen über Windows- bzw. Outlook-Verhalten sind **[ungetestet]**, solange der Spike sie nicht belegt.
 
 ## Was geschützt wird
 
@@ -13,39 +13,36 @@ Bezieht sich auf [architecture.md](architecture.md) und [ADR-0001](adr/0001-druc
 
 | Grenze | Von → nach |
 |---|---|
-| TB1 | Aufrufendes Programm bzw. Explorer → CLI (Argumente, Dateien) |
+| TB1 | Dokumentinhalt (evtl. mit Kundendaten) → Steuerzeichen → Mail-Felder |
 | TB2 | Spooler → Agent (Druckaufträge, RDS: mehrere Benutzer) |
-| TB3 | CLI → Outlook (COM) |
+| TB3 | Agent → Mail-Prozess → Outlook (COM) |
 | TB4 | Installer (SYSTEM) → Systemkonfiguration |
 
 ## STRIDE
 
 | Grenze | STRIDE | Bedrohung | Gegenmaßnahme |
 |---|---|---|---|
-| TB1 | T | Datei wird zwischen Prüfung und Anhängen ausgetauscht | Prüfen und Kopieren über dasselbe gesperrte Handle. Outlook bekommt nur die private Kopie. |
-| TB1 | T | Pfad-Tricks (Symlink, Junction, ADS, Gerätepfade, `..`) | Kanonisieren, umleitende Reparse-Points und ADS ablehnen, UNC nur per Richtlinie |
-| TB1 | T | HTML- bzw. Skript-Injektion über den Text | **Nur Klartext**, immer HTML-escaped. Es gibt keinen HTML-Modus. |
-| TB1 | I | NTLM-Leck über `<img src="\\server\…">` | Unmöglich, weil kein HTML angenommen wird |
-| TB1 | I | Betreff und Empfänger landen in Kommandozeilen-Audits bzw. EDR-Logs | Restrisiko. `--body-file` empfehlen, der Text steht dann nicht in der Kommandozeile. |
-| TB1 | D | Riesige Dateien, zu viele Anhänge | Grenzwerte, die vor dem Lesen geprüft werden |
-| TB1 | E | DLL-Planting aus dem Arbeitsverzeichnis des Fachprogramms | `SetDefaultDllDirectories(SYSTEM32)`, Installation unter `Program Files` |
-| TB1 | E | Shell-Injektion | Kein `cmd`/`powershell`. Der Agent startet nur die eigene EXE mit einem selbst erzeugten Pfad. |
+| TB1 | T | Eingeschleuste Steuerzeichen in Kundendaten (z. B. ein Kundenname, der wie ein Empfänger-Steuerzeichen aussieht) leiten die Mail an eine fremde Adresse um | Der Benutzer **sieht** den Entwurf und sendet selbst. Empfänger werden nur aus der exakten Steuerzeichen-Syntax übernommen. Restrisiko, das PDFMailer genauso hat. |
+| TB1 | T | Header- bzw. HTML-Injektion über Betreff oder Text | Steuerzeichen und CR/LF entfernen, Text immer HTML-escaped (nur Klartext) |
+| TB1 | I | NTLM-Leck über eingeschleustes HTML | Unmöglich, weil kein HTML übernommen wird |
+| TB1 | D | Riesige Aufträge, extrem viele Steuerzeichen bzw. Empfänger | Limits für Auftragsgröße, Anzahl der Empfänger und Textlänge. `XmlReader` ohne DTD. |
 | TB2 | S/I | Benutzer B liest die Aufträge von Benutzer A | **Spooler-ACL**: nur der Besitzer darf lesen (H3, **muss der Spike belegen**) |
 | TB2 | T | B löscht die Aufträge von A | Spooler-ACL (H3) |
 | TB2 | I | B sieht Dokumentnamen von A in der Warteschlange | Windows-Standard. Der Agent verarbeitet in Sekunden. Akzeptiert. |
-| TB2 | D | Die Warteschlange wird versehentlich fortgesetzt, Aufträge gehen nach `NUL:` verloren | Der Agent prüft „angehalten“ und schreibt sonst eine Warnung ins Ereignisprotokoll. Keine Vertraulichkeitsverletzung. |
+| TB2 | D | Die Warteschlange wird versehentlich fortgesetzt, Aufträge gehen nach `NUL:` verloren | Der Agent prüft „angehalten“ und schreibt sonst eine Warnung ins Ereignisprotokoll |
 | TB2 | E | Fremder Code im Spooler | Nicht vorhanden: nur Inbox-Treiber und Inbox-Port |
 | TB3 | T | Ungewollter Versand | Feste Member-Liste ohne `Send`, abgesichert durch zwei Tests |
+| TB3 | T/I | Manipulation der Übergabe Agent → Mail-Prozess | Übergeben wird nur ein selbst angelegter GUID-Ordner im `%TEMP%` des Benutzers. Der Mail-Prozess prüft alle Werte erneut. Kein `cmd`/`powershell`. |
 | TB3 | – | Object Model Guard umgehen | Wird nicht umgangen. Abfragen sind bei Virenschutz-Status „nicht gut“ möglich. |
-| TB3 | D | Outlook hängt (modaler Dialog) | Timeout, Prozessende, Agent startet je Mail einen neuen Prozess |
-| TB3 | E | Programm läuft erhöht, Outlook nicht | Erkennen und abbrechen |
+| TB3 | D | Outlook hängt (modaler Dialog) | Timeout, Prozessende. Der Agent bleibt unberührt. |
+| TB3 | E | DLL-Planting | `SetDefaultDllDirectories(SYSTEM32)`, Installation unter `Program Files` |
 | TB4 | E | Installer führt Fremdeingaben als SYSTEM aus | Eigener Helfer mit festen Argumenten, kein Treiber-Download, signiert |
 
 ## Sicherheitsinvarianten (werden zu Tests)
 
 1. Kein Codepfad ruft `Send` auf.
-2. Angehängt wird nur der Inhalt aus dem geprüften Handle.
-3. Logs enthalten nie Betreff, Empfänger, Text oder Dateinamen (auch nicht auf Debug-Level, das hält es einfach).
+2. Steuerzeichen-Werte werden immer geprüft und escaped, bevor sie Outlook erreichen.
+3. Logs enthalten nie Betreff, Empfänger, Text oder Dokumentnamen.
 4. Keine ausgehenden Netzwerkverbindungen.
 
 ## Offene Risiken
@@ -53,7 +50,8 @@ Bezieht sich auf [architecture.md](architecture.md) und [ADR-0001](adr/0001-druc
 | Risiko | Bewertung | Nächster Schritt |
 |---|---|---|
 | H2/H3 (eigener Auftrag lesbar, fremder nicht) unbelegt | **hoch**, tragend | Spike |
-| WPP auf Win11-Clients verhindert den Druckpfad | **hoch** für Clients, keins für RDS | Spike T6. Rückfall: CLI + Rechtsklick. |
+| Steuerzeichen nicht als Text im XPS (H12) | **hoch** für die Übernahme von Empfänger und Betreff | Spike T1 mit dem echten Fachprogramm |
+| WPP auf Win11-Clients verhindert den Druckpfad | **hoch** für Clients, keins für RDS | Spike T6 |
 | OMG-Abfrage beim Text-Einsetzen | mittel (Komfort) | Testmatrix |
 | Zwei Sitzungen desselben Benutzers → doppelter Entwurf | gering (Komfort) | Dokumentiert: eine Sitzung pro Benutzer |
-| Kein Outlook classic → keine Funktion | mittel (Funktion) | Klare Meldung. Graph ggf. später. |
+| Kein Outlook classic → keine Funktion | mittel (Funktion) | Klare Meldung |

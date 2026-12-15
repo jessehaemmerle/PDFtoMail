@@ -14,9 +14,8 @@
   - Er legt den Port `NUL:` (falls nicht vorhanden) sowie die Warteschlangen „PDF an Outlook“ (angehalten) und „PrintToOutlook (Render)“ an.
   - Bricht ab, wenn der Treiber „Microsoft Print To PDF“ fehlt.
 - **Agent-Autostart:** Eintrag in `HKLM\…\Run` mit `PrintToOutlook.exe --agent`. Er startet in jeder Sitzung, auch auf RDS.
-- **Rechtsklick „PDF an Outlook“:** ein Kontextmenü-Eintrag für `.pdf` unter `HKLM\SOFTWARE\Classes\SystemFileAssociations\.pdf\shell\PrintToOutlook`. Unter Windows 11 erscheint er erst unter „Weitere Optionen“ **[ungetestet]**.
 - **Ereignisprotokoll:** Die Quelle `PrintToOutlook` wird per Registry-Eintrag angelegt.
-- **Deinstallation** entfernt Dateien, Run-Eintrag, Kontextmenü, Ereignisquelle, beide Warteschlangen (mit allen Aufträgen) und den Port, falls wir ihn angelegt haben. Temp-Reste einzelner Benutzer bleiben bis zur normalen Temp-Bereinigung liegen.
+- **Deinstallation** entfernt Dateien, Run-Eintrag, Ereignisquelle, beide Warteschlangen (mit allen Aufträgen) und den Port, falls wir ihn angelegt haben. Temp-Reste einzelner Benutzer bleiben bis zur normalen Temp-Bereinigung liegen.
 - **Verteilung:**
   - Intune Win32 mit `install.cmd` / `uninstall.cmd` und dem MSI-Produktcode als Erkennungsregel
   - GPO-Softwareverteilung (Computer, „Zugewiesen“)

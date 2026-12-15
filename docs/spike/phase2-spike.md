@@ -42,6 +42,11 @@ Als pto-u1:
    & $P delete <ID>
    ```
 3. Dasselbe mit einem Ausdruck aus **Edge** wiederholen.
+4. **Steuerzeichen (H12):** Aus dem **echten Fachprogramm** einen Beleg mit PDFMailer-Steuerzeichen (Testdaten) auf **PDF an Outlook (Spike)** drucken. Dann `read` wie oben, und anschließend:
+   ```powershell
+   & $P inspect $env:TEMP\t1.xps "<ein Stück des Steuerzeichens, z. B. die Test-Mailadresse>"
+   ```
+   Erwartet: `Marker im Inhalt=JA`. Bei `NEIN` die XPS-Datei an mich schicken (nur Testdaten).
 
 Falls `render` scheitert, nacheinander `--with-pages` und `--datatype RAW` anhängen und das Ergebnis notieren.
 
@@ -84,4 +89,5 @@ Als jeder Testbenutzer `& $P cleanup`, danach als Admin `Remove-SpikeQueues.ps1`
 | T1–T3 ✅ | Variante C bestätigt → Phase 3 |
 | T2 ❌ | Variante C verworfen, neuer Vorschlag |
 | T1 ❌ beim Lesen oder Rendern | Alternative prüfen, neuer Vorschlag |
+| T1 Schritt 4 ❌ (Steuerzeichen nicht als Text lesbar) | Die XPS-Datei analysieren. Danach ist Übernahme ggf. nur über den Dokumentnamen möglich, neuer Vorschlag. |
 | T6 ❌ | Win11-Clients nutzen CLI + Rechtsklick. Den Drucker gibt es dort vorerst nicht, RDS-Hosts sind nicht betroffen. |
