@@ -21,7 +21,7 @@
 - Out-of-Process-Aufrufer werden vertraut, **wenn das Windows-Sicherheitscenter einen Virenschutz mit Status „Gut“ meldet** und keine abweichende Richtlinie gilt ([dok.](https://learn.microsoft.com/office/vba/outlook/how-to/security/security-behavior-of-the-outlook-object-model)). Andernfalls erscheinen Sicherheitsabfragen.
 - **Folgen für unser Design** (alle [dok.], Verhalten selbst [ungetestet]):
   - **`MailItem.HTMLBody` lesen ist geschützt.** Der Text kann nur dann vor die Signatur gesetzt werden, wenn wir `HTMLBody` nach `Display()` lesen. Bei veraltetem oder deaktiviertem Virenschutz, bei der GPO „Immer warnen“ (`ObjectModelGuard=1`) oder bei Exchange-Sicherheitsformularen erscheint dann die Adressbuch-Warnung.
-  - **Lehnt der Benutzer ab**, bekommen wir `MAPI_E_NOT_SUPPORTED`. Der Entwurf ist dann bereits angezeigt (mit Anhang und Signatur), aber ohne Text. Wie es dann weitergeht, klärt die offene Frage F13 (Empfehlung: Meldung + Text in die Zwischenablage).
+  - **Lehnt der Benutzer ab**, bekommen wir `MAPI_E_NOT_SUPPORTED`. Der Entwurf ist dann bereits angezeigt (mit Anhang und Signatur), aber ohne Text. **Beschlossen (F13):** verständliche Meldung, der (bereinigte) Text liegt in der Zwischenablage zum Einfügen. Die Signatur bleibt erhalten. Die Zwischenablage wird **nicht** automatisch geleert, weil der Benutzer den Text ja einfügen soll. Das ist im Threat Model als bewusste Entscheidung vermerkt.
   - `Account.SmtpAddress` ist geschützt. Für `SendUsingAccount` vergleichen wir deshalb zuerst mit `Account.DisplayName` (ungeschützt) und lesen `SmtpAddress` nur, wenn das nicht eindeutig ist.
 - Ich empfehle **nicht**, `ObjectModelGuard=2` zu setzen. Das öffnet die Schnittstelle für jede Schadsoftware.
 
@@ -48,6 +48,11 @@ Die Reihenfolge der Prüfung **[ungetestet]**:
 - Die Datei liegt unter `%TEMP%\PrintToOutlook\<GUID>\Entwurf.eml` und wird per `ShellExecute` (`UseShellExecute=true`, `FileName` = unser selbst erzeugter Pfad, **keine Argumente**) geöffnet. Löschen erst nach X Stunden, weil nicht erkennbar ist, wann der Client die Datei eingelesen hat.
 - Ob das **neue Outlook** `X-Unsent: 1` als Entwurf öffnet oder nur lesend anzeigt, ist **[ungetestet]**. Ich teste es in Phase 3 und dokumentiere das Ergebnis ehrlich. Öffnet es nur lesend, braucht es eine Entscheidung zu Graph-Entwürfen (spätere Phase).
 
-## 4. Kein Netzwerk
+## 4. Exit-Codes (F15) und Auftragsdatei (F14)
+
+- `0` = Entwurf in Outlook classic angezeigt, `1` = Entwurf per EML-Fallback geöffnet. Beides ist Erfolg. Fehler beginnen bei `10`. Die vollständige Liste folgt in Phase 3.
+- `--request-file <datei.json>`: Empfänger, Betreff, Text, HTML-Flag und Anhänge in einer UTF-8-Datei statt auf der Kommandozeile, damit diese Daten nicht in Prozess-Audits bzw. EDR-Logs landen. Die Datei selbst wird geprüft wie `--body-file`. Das ist nicht mit anderen Inhaltsparametern kombinierbar. Geparst wird mit einem eigenen, strengen JSON-Leser für ein festes Schema, ohne Fremdbibliothek. Unbekannte Felder führen zu einem Fehler.
+
+## 5. Kein Netzwerk
 
 Ins Programm kommen kein SMTP, keine HTTP-Clients und keine Update-Prüfung. Prüfung in Phase 6: Die Referenzliste der Assemblys darf weder `System.Net.Http` noch `System.Net.Mail.SmtpClient` noch `WebRequest` nutzen. `System.Net.Mail.MailAddress` ist nur ein Parser (Analyse-Regel bzw. Test).

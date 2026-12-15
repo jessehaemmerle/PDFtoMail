@@ -31,6 +31,7 @@ flowchart LR
 
   FP -- "Argumente + Dateipfade" --> CLI
   APP -- "Druckauftrag (XPS-Spool)" --> HQ
+  CT["Aufräum-Aufgabe<br/>LOCAL SERVICE + Task-SID<br/>--purge-stale"] -- "SetJob(DELETE) alter Aufträge" --> HQ
   HQ -- "Änderungsbenachrichtigung,<br/>ReadPrinter (nur eigener Job)" --> AG
   AG -- "XPS_PASS + pOutputFile" --> RQ
   RQ -- "PDF, geschrieben im Benutzerkontext" --> TMP
@@ -116,15 +117,16 @@ build.ps1                      reproduzierbarer Build, optional Signierung
 | Wert (HKLM\SOFTWARE\Policies\PrintToOutlook) | Typ | Standard | HKCU darf … |
 |---|---|---|---|
 | `Mode` | `Auto` / `ClassicOnly` / `EmlOnly` | `Auto` | nichts |
-| `AllowUncPaths` | DWORD | 0 | nur 1 → 0 |
-| `AllowHtmlBody` | DWORD | 0 | nur 1 → 0 |
+| `AllowUncPaths` (UNC und gemappte Netzlaufwerke) | DWORD | 0 | nur 1 → 0 |
+| `AllowCloudFiles` (OneDrive-Platzhalter, F3) | DWORD | 0 | nur 1 → 0 |
+| `AllowHtmlBody` (F4, ADR-0005) | DWORD | 1 | nur 1 → 0 |
 | `MaxAttachmentSizeMB` | DWORD | 25 | nur verkleinern |
 | `MaxAttachments` | DWORD | 10 | nur verkleinern |
 | `MaxSubjectLength` | DWORD | 255 | nur verkleinern |
 | `OutlookTimeoutSeconds` | DWORD | 60 | nur verkleinern |
 | `PrinterDefaultTo` / `PrinterDefaultCc` | String | leer | nichts |
 | `SendUsingAccount` | String (Anzeigename oder SMTP-Adresse) | leer | nichts |
-| `StaleMinutes` | DWORD | 60 | nichts |
+| `StaleMinutes` (Agent und Aufräum-Aufgabe, F7) | DWORD | 60 | nichts |
 | `LogLevel` / `LogFile` | DWORD / String | Info / aus | nichts |
 
 ## Entwurf Eingabevalidierung (verbindlich ab Phase 3)
@@ -133,4 +135,5 @@ build.ps1                      reproduzierbarer Build, optional Signierung
 - **PDF:** Prüfung der Magic Bytes `%PDF-` in den ersten 1024 Bytes (so tolerant wie PDF-Reader), dazu Größe und Anzahl laut Richtlinie. Der Dateiname des Anhangs wird bereinigt (keine Steuerzeichen, keine reservierten Namen, Endung `.pdf`).
 - **Adressen:** Aufteilen an `;` und `,`, jedes Element mit `System.Net.Mail.MailAddress` parsen und zusätzlich verlangen, dass `Address` dem getrimmten Element entspricht (keine Display-Name-Tricks und keine Kommentare). Höchstzahl an Empfängern.
 - **Betreff:** Unicode-Kategorie `Cc`/`Cf` entfernen (inkl. CR/LF, Bidi-Steuerzeichen), auf Richtlinien-Länge kürzen.
-- **Text:** `--body-file` als UTF-8 mit oder ohne BOM, **strikt** (ungültige Bytes → Fehler), Größenlimit. Ohne `--html`: HTML-escapen, Zeilenumbrüche → `<br>`. Mit `--html` (nur wenn Richtlinie es erlaubt): Allowlist-Sanitizer (siehe F4). Grundsätzlich gilt: keine `script`/`style`/`iframe`/`object`, keine `on*`-Attribute, **kein `src`** und keine CSS-`url()` (externe Bilder bzw. UNC-Pfade würden NTLM-Hashes preisgeben), `href` nur `https:`/`mailto:`.
+- **Text:** `--body-file` als UTF-8 mit oder ohne BOM, **strikt** (ungültige Bytes → Fehler), Größenlimit. Ohne `--html`: HTML-escapen, Zeilenumbrüche → `<br>`. Mit `--html` (nur wenn die Richtlinie es erlaubt): eigener strenger Sanitizer nach [ADR-0005](adr/0005-html-sanitizer.md). Keine `script`/`style`/`iframe`/`object`, keine `on*`-Attribute, **kein `src`** und keine CSS-`url()` (externe Bilder bzw. UNC-Pfade würden NTLM-Hashes preisgeben), `href` nur `https:`/`mailto:`.
+- **Auftragsdatei** (`--request-file`, F14): gleiche Prüfregeln wie `--body-file`, festes JSON-Schema, unbekannte Felder führen zu einem Fehler.

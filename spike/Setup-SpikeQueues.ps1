@@ -10,13 +10,17 @@
     -IncludeVariantA : Ordner C:\PTO-SpikeA (Benutzer: Aendern), lokaler Port C:\PTO-SpikeA\job.pdf,
                        Warteschlange "PTO Variante A (Spike)" - nur fuer den Vergleichstest H9
     -InstallRunKey   : HKLM Run-Eintrag "PTO-Spike" -> SpoolProbe.exe whoami --log (Test H11)
+    -InstallCleanupTask : geplante Aufgabe "PTO-Spike-Cleanup" als LOCAL SERVICE mit eigener Task-SID
+                       (ProcessTokenSidType Unrestricted), OHNE Trigger (nur manuell). Der Task-SID wird
+                       "Dokumente verwalten" auf der Halte-Warteschlange gewaehrt (Test T9 / F7).
 
   Rueckgaengig: Remove-SpikeQueues.ps1
 #>
 [CmdletBinding()]
 param(
     [switch]$IncludeVariantA,
-    [switch]$InstallRunKey
+    [switch]$InstallRunKey,
+    [switch]$InstallCleanupTask
 )
 $ErrorActionPreference = 'Stop'
 
@@ -30,6 +34,7 @@ $VarAPort   = 'C:\PTO-SpikeA\job.pdf'
 $InstallDir = Join-Path $env:ProgramFiles 'PTO-Spike'
 $StateKey   = 'HKLM:\SOFTWARE\PTO-Spike'
 $Source     = Join-Path $PSScriptRoot 'out\SpoolProbe.exe'
+$TaskName   = 'PTO-Spike-Cleanup'
 
 if (-not (Test-Path $Source)) { throw "SpoolProbe.exe fehlt. Zuerst build.cmd ausfuehren ($Source)." }
 if (-not (Get-PrinterDriver -Name $Driver -ErrorAction SilentlyContinue)) {
@@ -87,6 +92,41 @@ if ($InstallRunKey) {
     $cmd = '"' + (Join-Path $InstallDir 'SpoolProbe.exe') + '" whoami --log'
     New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'PTO-Spike' -Value $cmd -PropertyType String -Force | Out-Null
     Write-Host "Run-Eintrag 'PTO-Spike' gesetzt: $cmd"
+}
+
+if ($InstallCleanupTask) {
+    $exe       = Join-Path $InstallDir 'SpoolProbe.exe'
+    $action    = New-ScheduledTaskAction -Execute $exe -Argument 'purge --older-than-minutes 1'
+    $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LOCAL SERVICE' -LogonType ServiceAccount -ProcessTokenSidType Unrestricted
+    $settings  = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+    Write-Host "Geplante Aufgabe '$TaskName' angelegt (ohne Trigger)."
+
+    # SID "NT TASK\<Name>" ermitteln (Ausgabe von schtasks ist lokalisiert, daher nur die SID per Regex)
+    $out = (& schtasks.exe /showsid /tn $TaskName 2>&1 | Out-String)
+    if ($out -notmatch '(S-1-5-87-[0-9-]+)') { throw "Task-SID nicht ermittelbar: $out" }
+    $taskSid = New-Object System.Security.Principal.SecurityIdentifier($Matches[1])
+    Write-Host "Task-SID: $taskSid"
+
+    # "Dokumente verwalten" fuer die Task-SID: Druckerobjekt READ_CONTROL|PRINTER_ACCESS_USE,
+    # Auftraege (vererbt, inherit-only) GENERIC_ALL - entspricht der Darstellung in der Druckerverwaltung.
+    $sddl = (Get-Printer -Name $HoldName -Full).PermissionSDDL
+    $sd   = New-Object System.Security.AccessControl.RawSecurityDescriptor($sddl)
+    if ($sddl -notmatch [regex]::Escape($taskSid.Value)) {
+        $dacl = $sd.DiscretionaryAcl
+        $aceUse = New-Object System.Security.AccessControl.CommonAce(
+            [System.Security.AccessControl.AceFlags]::None,
+            [System.Security.AccessControl.AceQualifier]::AccessAllowed, 0x00020008, $taskSid, $false, $null)
+        $aceJobs = New-Object System.Security.AccessControl.CommonAce(
+            ([System.Security.AccessControl.AceFlags]::ObjectInherit -bor [System.Security.AccessControl.AceFlags]::InheritOnly),
+            [System.Security.AccessControl.AceQualifier]::AccessAllowed, 0x10000000, $taskSid, $false, $null)
+        $dacl.InsertAce($dacl.Count, $aceUse)
+        $dacl.InsertAce($dacl.Count, $aceJobs)
+        $sections = [System.Security.AccessControl.AccessControlSections]'Owner, Group, Access'
+        Set-Printer -Name $HoldName -PermissionSDDL ($sd.GetSddlForm($sections))
+        Write-Host "Berechtigung 'Dokumente verwalten' fuer $taskSid auf '$HoldName' gesetzt."
+    }
+    New-ItemProperty -Path $StateKey -Name 'CleanupTask' -Value 1 -PropertyType DWord -Force | Out-Null
 }
 
 Write-Host ''

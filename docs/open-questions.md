@@ -1,23 +1,29 @@
-# Offene Fragen an den Auftraggeber (Phase 1)
+# Fragen an den Auftraggeber – Antworten und Folgen
 
-Zu jeder Frage steht meine Empfehlung, damit ein „ja, wie empfohlen“ als Antwort genügt.
+Stand 2026-12-15. Beantwortet in der Abstimmung nach Phase 1 bzw. vor Durchführung des Spikes.
 
-| ID | Frage | Empfehlung |
+| ID | Frage | Antwort | Folge für das Design |
+|---|---|---|---|
+| F1 | Variante C als Spike-Ziel? | **Freigegeben** | Spike siehe [docs/spike/phase2-spike.md](spike/phase2-spike.md) |
+| F2 | Mehrere RDS-Sitzungen pro Benutzer? | **Unbekannt** | Das Design deckt mehrere Sitzungen ab (Sperre im privaten Namespace). Spike-Test T4 ist **Pflicht**. |
+| F3 | Herkunft der PDFs (lokal, UNC, OneDrive)? | **Unbekannt** | **Strenger Standard:** nur lokale Pfade. UNC und gemappte Netzlaufwerke über die Richtlinie `AllowUncPaths`. OneDrive-Platzhalter bzw. Cloud-Files-Reparse-Tags über die Richtlinie `AllowCloudFiles`. Symlinks, Junctions und Mount-Points bleiben immer verboten. |
+| F4 | HTML-Modus? | **Ja, einfaches HTML** | `--html` mit **eigenem, strengem Sanitizer ohne Fremdbibliothek** → [ADR-0005](adr/0005-html-sanitizer.md) |
+| F5 | .NET 4.8 auf Server 2019? | **Ja, überall** | Ziel `net48` bleibt. ADR-0002 angenommen. |
+| F6 | 32-Bit-Windows-10? | **Nein** | Kein x86-MSI |
+| F7 | Aufräumen fremder Altaufträge? | **Geplante Aufgabe als LOCAL SERVICE** mit Task-SID und nur „Dokumente verwalten“ | Spike-Test T9. Threat Model TB7. |
+| F8 | Windows Protected Print Mode? | **Geplant, nur für Windows-11-Clients** | Spike-Test T6 auf Win11 ist **Pflicht**. RDS-Hosts sind nicht betroffen. Scheitert C unter WPP, bleiben auf diesen Clients CLI und „Senden an“, und für den Druckpfad folgt ein ADR zu Variante D. |
+| F9 | Code-Signing / Anwendungssteuerung? | **Interne PKI**. AppLocker und WDAC werden derzeit nicht eingesetzt. | Signierung per Thumbprint im Build-Skript. AppLocker- bzw. WDAC-Regeln werden trotzdem dokumentiert (Vorgabe), haben aber niedrigere Priorität. |
+| F10 | „Senden an“ im Explorer? | **Ja** | MSI-Feature „Senden an“, standardmäßig aus |
+| F11 | RemoteApp auf RDS? | **Nein** | T7 nur für Vollbild-Sitzungen |
+| F12 | Lizenz? | **GPLv3 beibehalten** | Keine MS-RL-Binaries im MSI (ADR-0003). Abhängigkeiten nur GPLv3-kompatibel (MIT, Apache-2.0, BSD). |
+| F13 | Verhalten bei abgelehnter OMG-Abfrage? | **Meldung + Text in die Zwischenablage** | ADR-0004 |
+| F14 | `--request-file` (JSON)? | **Ja** | Neuer CLI-Parameter. Die Datei wird geprüft wie `--body-file` (lokal, Größe, UTF-8 strikt). Das JSON-Parsing ist ohne Fremdbibliothek geplant, siehe Phase 3. |
+| F15 | Exit-Codes bei Erfolg? | **0 = Outlook classic, 1 = EML-Fallback**, Fehler ab 10 | ADR-0004 |
+| F16 | Druckername? | **Abhängig von der Sprache:** „PDF an Outlook“ (de) bzw. „PDF to Outlook“ (sonst) | Der Setup-Helfer wählt den Namen nach der System-UI-Sprache und schreibt den tatsächlichen Namen nach `HKLM\SOFTWARE\PrintToOutlook\HoldQueueName` (Installationsdaten, keine Richtlinie). Agent und Deinstallation lesen ihn dort. |
+| F17 | Vorgabeempfänger für den Druckpfad? | **Ja, per Richtlinie** (in F16 mitbeantwortet) | `PrinterDefaultTo` / `PrinterDefaultCc` in ADMX, standardmäßig leer |
+
+## Neue offene Punkte
+
+| ID | Frage | Wann nötig |
 |---|---|---|
-| **F1** | Ist **Variante C** (angehaltene Halte-Warteschlange + Re-Rendering im Benutzerkontext, ADR-0001) als Spike-Ziel freigegeben? Welche Test-VMs stehen zur Verfügung (mindestens: Windows 11 24H2 Client; Server 2022 oder 2025 als RDS-Host mit zwei Testbenutzern)? | Ja. Der Spike prüft zusätzlich A (H9) als Vergleich. |
-| **F2** | Dürfen Benutzer auf RDS-Hosts **mehrere gleichzeitige Sitzungen** haben (GPO „Benutzer auf eine Sitzung beschränken“ deaktiviert)? | Nein (Standard). Falls doch: Der Entwurf öffnet sich in der Sitzung, die den Auftrag zuerst beansprucht. Das ist dokumentiert und keine Sicherheitslücke. |
-| **F3** | Woher stammen die PDFs der Fachprogramme? Lokal/`%TEMP%`, **gemappte Netzlaufwerke**, UNC, **OneDrive-Ordner** (Known Folder Move)? OneDrive-Platzhalter und Dedup-Dateien sind technisch Reparse-Points und würden nach der Vorgabe abgelehnt. | Standard: nur lokal. UNC bzw. Netzlaufwerk per Richtlinie. Die Reparse-Tags von Cloud Files und Dedup per Richtlinie zulassen (echte Symlinks, Junctions und Mount-Points bleiben verboten). |
-| **F4** | Wird `--html` tatsächlich gebraucht? Welche HTML-Qualität liefern die Fachprogramme (wohlgeformt? `<br>` ohne Schließen?) und welche Elemente (Tabellen, Fettdruck, Links)? | Wenn möglich weglassen. Sonst ein eigener, strenger Sanitizer ohne Fremdbibliothek (nur kleine Allowlist, Ausgabe aus eigenem Baum). Bei „schmutzigem“ Real-World-HTML: HtmlSanitizer + AngleSharp (MIT), gepinnt. |
-| **F5** | Ist auf allen **Server-2019**-Sitzungshosts .NET Framework 4.8 installiert? | Falls nicht garantiert: Ziel `net472` (keine Codeänderung erwartet). |
-| **F6** | Gibt es noch **32-Bit-Windows-10**-Clients? | Nein, also nur MSIs für x64 und ARM64. |
-| **F7** | Aufräumen liegengebliebener Druckaufträge von Benutzern, die sich nicht mehr anmelden: (a) gar nicht (nur der eigene Agent räumt auf), (b) geplante Aufgabe als **LOCAL SERVICE** mit eigenem Task-SID, dem nur das Recht „Dokumente verwalten“ auf der Halte-Warteschlange gegeben wird, oder (c) als SYSTEM? | (b). Erfordert eine kurze Zusatzprüfung im Spike. |
-| **F8** | Ist **Windows Protected Print Mode** geplant bzw. auf Server 2025 oder Windows 11 24H2+ aktiv? | Im Spike prüfen (H10). Bei geplanter Einführung Variante D (PSA) langfristig vormerken. |
-| **F9** | Code-Signing: interne PKI oder öffentliche CA? Werden **AppLocker** oder **WDAC** eingesetzt (Audit oder Enforce)? Gibt es einen Timestamp-Server, den der Build-Rechner erreicht? | Signieren im Build-Skript per Zertifikats-Thumbprint aus dem Zertifikatsspeicher bzw. HSM. Keine Zertifikate im Repository. |
-| **F10** | Zusätzlicher Einstieg **„Senden an → PDF an Outlook“** im Explorer (praktisch kostenlos, kein Spooler)? | Ja, als Option im MSI (Feature, standardmäßig aus). |
-| **F11** | Werden auf den RDS-Hosts **RemoteApps** (statt Vollbild-Desktop) genutzt? | Für den Autostart relevant, H11 prüft es. |
-| **F12** | Das Repository steht unter **GPLv3**. Ist das gewollt? (Intern unkritisch. Bei Weitergabe an Dritte gelten die GPL-Pflichten. MS-RL-Komponenten wie WiX-Custom-Actions dürfen dann nicht mitverteilt werden, was ich ohnehin vermeide.) | Bestätigen oder auf eine permissive Lizenz (MIT) wechseln. Das ist eine Entscheidung des Rechteinhabers. |
-| **F13** | Lehnt der Benutzer die OMG-Abfrage beim Einsetzen des Texts ab (nur bei Virenschutz im Status „nicht gut“ oder bei restriktiver GPO), ist der Entwurf mit Anhang offen, aber ohne Text. Wie soll es dann weitergehen: (a) Meldung + Text in die Zwischenablage, (b) nur Meldung, (c) vor `Display()` `Body` setzen (dann ohne Signatur)? | (a) |
-| **F14** | Sollen Fachprogramme alternativ eine **Auftragsdatei** (`--request-file auftrag.json`) übergeben können, damit Betreff und Empfänger nicht in Kommandozeilen-Audits bzw. EDR-Logs landen? | Ja, wenn die Fachprogramme das können. Sonst `--body-file` und das Restrisiko dokumentieren. |
-| **F15** | Exit-Code beim erfolgreichen **EML-Fallback**: `0` (Mail angezeigt) oder ein eigener Code, damit Fachprogramme den Unterschied erkennen? | `0` = Entwurf in Outlook classic angezeigt, `1` = Entwurf per EML-Fallback geöffnet. Beides ist „Erfolg“, Fehler beginnen bei `10`. |
-| **F16** | Druckername fest **„PDF an Outlook“** oder je nach Systemsprache (`PDF to Outlook`)? Mehrsprachige RDS-Hosts? | Fest „PDF an Outlook“, per MSI-Property änderbar. |
-| **F17** | Sollen Vorgabeempfänger für den Druckpfad (`PrinterDefaultTo`) überhaupt angeboten werden? | Ja, per Richtlinie, standardmäßig leer. |
+| F18 | ARM64 wurde unter „Sonderfälle“ nicht gewählt. Gibt es derzeit keine ARM64-Geräte? Das ARM64-MSI wird laut Vorgabe trotzdem gebaut, aber nur getestet, wenn eine ARM64-VM verfügbar ist. | Phase 5 |

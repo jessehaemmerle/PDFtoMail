@@ -7,7 +7,8 @@
 //    - fremde Auftraege NICHT lesen/loeschen kann (H3),
 //    - XPS per XPS_PASS + pOutputFile dialogfrei zu PDF rendern kann (H4),
 //    - seinen Auftrag loeschen kann (H5),
-//    - unter RDS-Last nur eigene Auftraege korrekt verarbeitet (H6/H7).
+//    - unter RDS-Last nur eigene Auftraege korrekt verarbeitet (H6/H7),
+//    - als Aufraeum-Aufgabe (LOCAL SERVICE + Task-SID) alte Auftraege loeschen kann (F7).
 //
 //  Bewusst C# 5, damit es mit dem in Windows enthaltenen csc.exe gebaut werden kann
 //  (siehe build.cmd). Kein Outlook, kein Netzwerk.
@@ -225,6 +226,7 @@ namespace PtoSpike
                     case "probe-foreign": Need(pos, 2); return CmdProbeForeign(uint.Parse(pos[1]), flags.ContainsKey("try-delete"));
                     case "squat-ns": Need(pos, 2); return CmdSquatNamespace(pos[1], IntFlag(flags, "seconds", 600));
                     case "owner": Need(pos, 2); return CmdOwner(pos[1]);
+                    case "purge": return CmdPurge(IntFlag(flags, "older-than-minutes", 60));
                     case "cleanup": return CmdCleanup();
                     default: return Usage();
                 }
@@ -240,7 +242,7 @@ namespace PtoSpike
         {
             switch (name.ToLowerInvariant())
             {
-                case "hold": case "render": case "seconds": case "minutes": case "pages": case "datatype": return true;
+                case "hold": case "render": case "seconds": case "minutes": case "pages": case "datatype": case "older-than-minutes": return true;
                 default: return false;
             }
         }
@@ -262,6 +264,7 @@ namespace PtoSpike
   probe-foreign <jobId> [--try-delete]   fremden Auftrag lesen/loeschen versuchen (H3)
   squat-ns <SID> [--seconds N]       privaten Namespace mit fremder SID anlegen versuchen
   owner <pfad>                       Besitzer und SDDL einer Datei (H9)
+  purge [--older-than-minutes N]     ALLE Auftraege der Halte-Warteschlange aelter als N Minuten loeschen (F7)
   cleanup                            eigene Spike-Temp-Dateien loeschen
 Optionen: --hold ""Name"" --render ""Name""");
             return 2;
@@ -603,6 +606,42 @@ Optionen: --hold ""Name"" --render ""Name""");
                           sec.GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access);
             Log("owner", "", path, "", "OK", info, 0);
             return 0;
+        }
+
+        private static int CmdPurge(int olderThanMinutes)
+        {
+            var id = WindowsIdentity.GetCurrent();
+            Log("purge", "", "", id.Name, "START", "aelter als " + olderThanMinutes + " min, Token-SIDs: " + DescribeGroups(id), 0);
+            DateTime limit = DateTime.UtcNow.AddMinutes(-olderThanMinutes);
+            int deleted = 0, failed = 0;
+            foreach (var j in EnumJobs(_hold))
+            {
+                if (j.SubmittedUtc == DateTime.MinValue || j.SubmittedUtc > limit) continue;
+                try
+                {
+                    DeleteJob(_hold, j.Id);
+                    deleted++;
+                    Log("purge", j.Id.ToString(), "", j.User, "OK", "geloescht, Eingang " + j.SubmittedUtc.ToString("o"), 0);
+                }
+                catch (Win32Exception ex)
+                {
+                    failed++;
+                    Log("purge", j.Id.ToString(), "", j.User, "FAIL", ex.Message, 0);
+                }
+            }
+            Log("purge", "", "", id.Name, "SUMMARY", "geloescht=" + deleted + " fehler=" + failed, 0);
+            return failed == 0 ? 0 : 1;
+        }
+
+        private static string DescribeGroups(WindowsIdentity id)
+        {
+            var sb = new StringBuilder();
+            foreach (var g in id.Groups)
+            {
+                string v = g.Value;
+                if (v.StartsWith("S-1-5-87-") || v.StartsWith("S-1-5-80-") || v == "S-1-5-19") sb.Append(v + " ");
+            }
+            return sb.Length == 0 ? "(keine Dienst-/Task-SID)" : sb.ToString().Trim();
         }
 
         private static int CmdCleanup()

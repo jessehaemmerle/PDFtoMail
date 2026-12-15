@@ -93,13 +93,15 @@ Job-Besitzers)           │ 2. OpenPrinter("PDF an Outlook,Job N")  ← Spooler
 
 Unter Windows 11 können Print Support Apps einen virtuellen Drucker bereitstellen, der im Benutzerkontext läuft. Das wäre architektonisch die sauberste Lösung. Sie setzt aber eine MSIX/UWP-Paketierung voraus und ist auf **Windows 10 22H2 sowie Server 2019/2022 voraussichtlich nicht verfügbar** **[ungetestet]**. **Für jetzt abgelehnt.** Sie ist ein Kandidat, sobald Windows 10 und Server 2019/2022 nicht mehr unterstützt werden müssen oder WPP verpflichtend wird.
 
+> **Update 2026-12-15 (F8):** WPP ist für die **Windows-11-Clients** geplant, nicht für die RDS-Hosts. Funktioniert C unter WPP nicht (H10, Spike T6), ist D der Kandidat **nur für diese Clients**. Bis dahin bleiben dort CLI und Variante E nutzbar.
+
 ### Variante E – kein Drucker: „Senden an → PDF an Outlook“
 
-Der Benutzer druckt mit MPTPDF in eine Datei und wählt danach im Explorer „Senden an → PDF an Outlook“. Die Verknüpfung ruft die CLI auf. Dafür ist kein Eingriff in den Spooler nötig, und die Lösung kommt praktisch kostenlos mit der CLI. Nachteil: zwei Schritte. **Empfehlung: als zusätzlicher Einstieg anbieten**, nicht als Ersatz. → Offene Frage F10
+Der Benutzer druckt mit MPTPDF in eine Datei und wählt danach im Explorer „Senden an → PDF an Outlook“. Die Verknüpfung ruft die CLI auf. Dafür ist kein Eingriff in den Spooler nötig, und die Lösung kommt praktisch kostenlos mit der CLI. Nachteil: zwei Schritte. **Beschlossen (F10):** zusätzlicher Einstieg als MSI-Feature, standardmäßig aus. Gleichzeitig ist E die Rückfallebene für WPP-Clients.
 
 ## 3. Entscheidung (vorläufig)
 
-**Variante C**, vorbehaltlich H1–H6 im Spike. Variante E kommt optional hinzu. A und B werden nicht weiterverfolgt.
+**Variante C**, vorbehaltlich H1–H7 und H10 im Spike. Variante E kommt hinzu (F10). A und B werden nicht weiterverfolgt.
 
 **Fallen H2 oder H3**, gibt es nach heutigem Kenntnisstand keinen Weg ohne privilegierte Komponente. In diesem Fall lege ich ein ADR-Update mit einer Broker-Variante vor: ein Dienst mit **virtuellem Dienstkonto** (`NT SERVICE\…`, nicht SYSTEM), der nur das Recht „Dokumente verwalten“ auf der Halte-Warteschlange hat und Aufträge über eine per Benutzer-SID abgesicherte Named Pipe an den Agenten übergibt. Grundlage dafür sind die Messdaten aus H9.
 

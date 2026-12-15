@@ -20,6 +20,7 @@ Gefordert sind eine stille Installation (`msiexec /i … /qn`), die Verteilung a
 - `PrintToOutlook.Setup.exe` (C#, `net48`, mitsigniert) mit fest verdrahteten Verben `install-printers` und `remove-printers`. Er nutzt `AddPrinter`, `XcvData("AddPort")`, `SetPrinter(PRINTER_CONTROL_PAUSE)` und `DeletePrinter`.
 - Aufruf als **deferred Custom Action, `Impersonate="no"`**, mit **festen Argumenten**. Keine MSI-Property und keine Benutzereingabe fließt in die Kommandozeile.
 - Begründung gegen PowerShell: Constrained Language Mode bzw. AppLocker können PrintManagement-Cmdlets blockieren, und das Ergebnis ist schwerer zu testen. Begründung gegen VBScript (`prnport.vbs`): VBScript wird aus Windows entfernt.
+- **Druckername nach Sprache (F16):** „PDF an Outlook“, wenn die System-UI-Sprache Deutsch ist, sonst „PDF to Outlook“. Die Render-Warteschlange heißt sprachneutral „PrintToOutlook (Render)“. Die tatsächlich angelegten Namen schreibt der Helfer nach `HKLM\SOFTWARE\PrintToOutlook` (`HoldQueueName`, `RenderQueueName`, nur für Admins schreibbar). Agent und Deinstallation lesen sie von dort, damit ein späterer Sprachwechsel nichts verwaist.
 - Das MSI prüft vorab, ob der Treiber „Microsoft Print To PDF“ vorhanden ist. Fehlt er (Feature entfernt), bricht es mit einer verständlichen Meldung ab. **Den Treiber nachzuinstallieren ist nicht Aufgabe des MSI.**
 
 ### Agent-Autostart: `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`
@@ -27,6 +28,17 @@ Gefordert sind eine stille Installation (`msiexec /i … /qn`), die Verteilung a
 - Der Eintrag startet `"C:\Program Files\PrintToOutlook\PrintToOutlook.exe" --agent` bei jeder interaktiven Anmeldung, auf RDS also in jeder Sitzung. Die Deinstallation entfernt ihn rückstandsfrei.
 - Alternativen: Eine geplante Aufgabe bei Anmeldung ist komplexer und bietet keinen Vorteil. Active Setup läuft nur einmal pro Benutzer und ist damit ungeeignet.
 - In RemoteApp-Sitzungen ist der Start des Run-Schlüssels **[ungetestet → H11]**.
+
+### Aufräum-Aufgabe (F7)
+
+- Eine geplante Aufgabe `PrintToOutlook Cleanup` als **LOCAL SERVICE** mit `ProcessTokenSidType=Unrestricted`, also mit eigener SID `NT TASK\PrintToOutlook Cleanup`. Sie läuft z. B. stündlich und startet `PrintToOutlook.exe --purge-stale`. Dieser Modus hat **feste Logik ohne Eingaben**: Er löscht Aufträge der Halte-Warteschlange, die älter als `StaleMinutes` sind, und liest keine Inhalte.
+- Nur diese Task-SID erhält „Dokumente verwalten“ auf der Halte-Warteschlange. Machbarkeit prüft Spike-Test T9 **[ungetestet]**.
+
+### Optionales Feature „Senden an“ (F10)
+
+- Windows kennt **keinen maschinenweiten „Senden an“-Ordner**. Er liegt pro Benutzer unter `%APPDATA%\Microsoft\Windows\SendTo`, und ein per-Machine-MSI kann ihn nicht sauber für alle Benutzer befüllen und wieder entfernen **[ungetestet]**.
+- **Umsetzung deshalb als Explorer-Kontextmenü** für PDF-Dateien: `HKLM\SOFTWARE\Classes\SystemFileAssociations\.pdf\shell\PrintToOutlook` mit dem statischen Befehl `"…\PrintToOutlook.exe" --attach "%1"`. Für den Benutzer ist es derselbe Arbeitsschritt (Rechtsklick → „PDF an Outlook“), und die Deinstallation entfernt den Eintrag rückstandsfrei. Unter Windows 11 erscheint der Eintrag erst unter „Weitere Optionen anzeigen“ **[ungetestet]**.
+- Feature standardmäßig aus, aktivierbar per `ADDLOCAL=SendTo`.
 
 ### Ereignisprotokoll
 
@@ -47,4 +59,4 @@ Gefordert sind eine stille Installation (`msiexec /i … /qn`), die Verteilung a
 ### Signierung (Vorbereitung)
 
 - Das Build-Skript signiert EXE und MSI per `signtool`. Zertifikat-Thumbprint bzw. -Quelle und Timestamp-URL kommen aus Parametern oder Umgebungsvariablen, **nichts davon liegt im Repository**.
-- Für AppLocker und WDAC genügt dann eine Publisher-Regel. Die Regeln dokumentiere ich in Phase 5/6. Zertifikatsquelle → F9.
+- Für AppLocker und WDAC genügt dann eine Publisher-Regel. Die Regeln dokumentiere ich in Phase 5/6. Zertifikatsquelle laut F9: **interne PKI**, signiert per Thumbprint aus dem Zertifikatsspeicher des Build-Rechners. AppLocker und WDAC sind derzeit nicht im Einsatz, die Regeln werden trotzdem dokumentiert.

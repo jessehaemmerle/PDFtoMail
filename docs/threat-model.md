@@ -35,6 +35,7 @@ flowchart LR
   REG["Richtlinien HKLM/HKCU"] -- "TB4" --> CLI & AG & W
   AG <-. "TB5: Sitzungsgrenze (andere Benutzer)" .-> AGB["Agent (B)"]
   MSI["Installer (SYSTEM)"] -- "TB6: Systemkonfiguration" --> SP
+  CT["Aufräum-Aufgabe (LOCAL SERVICE + Task-SID)"] -- "TB7: Dokumente verwalten" --> SP
 ```
 
 ## 4. STRIDE je Vertrauensgrenze
@@ -109,6 +110,18 @@ flowchart LR
 | Ein Treiber aus fremder Quelle wird installiert | Es wird kein Treiber installiert, nur der vorhandene Inbox-Treiber genutzt (kein Point-and-Print, kein PrintNightmare-Vektor) |
 | Manipulierte Binärdateien | Authenticode-Signatur, Installation nach `Program Files`, AppLocker/WDAC-Publisher-Regel |
 
+### TB7 – Aufräum-Aufgabe → Spooler (F7)
+
+| STRIDE | Bedrohung | Gegenmaßnahme | Rest |
+|---|---|---|---|
+| I | „Dokumente verwalten“ erlaubt auch das Lesen **aller** Aufträge der Halte-Warteschlange | Das Recht ist an die **Task-SID** gebunden, die nur im Token genau dieser Aufgabe steckt (nicht in anderen LOCAL-SERVICE-Diensten). Der Modus `--purge-stale` hat feste Logik, liest keine Inhalte und nimmt keine Eingaben. | gering |
+| E/T | Austausch der EXE, die die Aufgabe startet | Die EXE liegt unter `Program Files` (nur Admins schreibbar) und ist signiert. Die Aufgabendefinition ist nur für Admins änderbar. | gering |
+| D | Die Aufgabe löscht Aufträge, die gerade verarbeitet werden | Es wird nur gelöscht, was älter als `StaleMinutes` ist (Standard 60 min). Der Agent verarbeitet in Sekunden. | gering |
+
+### Zwischenablage (F13)
+
+Lehnt der Benutzer die OMG-Abfrage ab, kopieren wir den bereinigten Text in seine Zwischenablage. Andere Prozesse **derselben** Sitzung (und ggf. Zwischenablage-Synchronisierung bzw. -Verlauf, falls aktiviert) können ihn lesen. Das ist eine bewusst akzeptierte Komfortentscheidung, der Fall ist selten (nur bei Virenschutz-Status „nicht gut“ oder restriktiver GPO). Geschrieben wird mit dem Format-Flag `ExcludeClipboardContentFromMonitorProcessing` bzw. `CanIncludeInClipboardHistory=0`, damit der Text nicht in Verlauf bzw. Cloud-Sync landet **[ungetestet]**.
+
 ## 5. Sicherheitsinvarianten (werden zu Tests)
 
 1. Kein Codepfad ruft `Send` auf; das Gateway lehnt jeden Member außerhalb der Allowlist ab.
@@ -125,7 +138,8 @@ flowchart LR
 | R1 | H2/H3 (`ReadPrinter` als Besitzer möglich, als Fremder nicht) unbelegt | **hoch**, tragend | Spike Phase 2 |
 | R2 | OMG-Abfrage beim Lesen von `HTMLBody` auf Clients mit Virenschutz im Status „nicht gut“ | mittel (Komfort) | Testmatrix, F13 |
 | R3 | Verhalten des neuen Outlooks bei `X-Unsent: 1` unbekannt | mittel (Funktion) | Test Phase 3 |
-| R4 | Mail-Metadaten in Kommandozeilen bzw. EDR-Logs | mittel (Datenschutz) | F14, Doku |
-| R5 | `--html`: Phishing-Links durch kompromittierte Fachprogramm-Daten | mittel | F4 |
+| R4 | Mail-Metadaten in Kommandozeilen bzw. EDR-Logs | gering bis mittel: `--request-file` beschlossen (F14), betrifft nur Fachprogramme, die es nicht nutzen | Doku |
+| R5 | `--html`: Phishing-Links durch kompromittierte Fachprogramm-Daten | mittel. Nur `https:`/`mailto:`, keine Ressourcen (ADR-0005). Der Benutzer sieht den Entwurf vor dem Senden. | Tests Phase 3 |
 | R6 | Liegengebliebene Aufträge abgemeldeter Benutzer | gering bis mittel | F7 |
-| R7 | WPP macht die Warteschlangen-Konfiguration künftig unmöglich | mittel (Zukunft) | H10, F8 |
+| R7 | WPP macht die Warteschlangen-Konfiguration auf Win11-Clients unmöglich | **hoch** für Clients (WPP geplant, F8), keins für RDS | Spike T6. Rückfall: CLI + „Senden an“, langfristig Variante D |
+| R8 | Text in der Zwischenablage nach abgelehnter OMG-Abfrage | gering (selten, nur eigene Sitzung) | F13, Format-Flags gegen Verlauf/Sync |

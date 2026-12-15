@@ -1,6 +1,6 @@
 # ADR-0002: Laufzeitumgebung – .NET Framework 4.8 statt .NET (self-contained)
 
-- **Status:** Vorgeschlagen
+- **Status:** Angenommen (F5: .NET 4.8 auf allen Server-2019-Hosts vorhanden)
 - **Datum:** 2026-12-15
 
 ## Kontext

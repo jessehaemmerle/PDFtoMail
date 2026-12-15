@@ -11,9 +11,8 @@
 | VM | Pflicht? | System | Zweck |
 |---|---|---|---|
 | **VM-RDS** | **ja** | Windows Server 2022 **oder** 2025 (Desktopdarstellung), Rolle *Remotedesktop-Sitzungshost*, aktuell gepatcht | H1–H9, H11 mit zwei gleichzeitigen Benutzern |
-| VM-CLIENT | empfohlen | Windows 11 24H2 oder 25H2 | Einzelplatz-Baseline, Treiberverhalten Client vs. Server |
+| **VM-CLIENT** | **ja** (WPP ist für Win11-Clients geplant) | Windows 11 24H2 oder 25H2 | T1 ohne WPP, danach WPP einschalten und T6 (H10) |
 | VM-2019 | optional | Windows Server 2019 RDSH | ältester Server in der Matrix |
-| VM-WPP | nur wenn F8 = ja | Windows 11 24H2+ mit aktiviertem *Windows Protected Print Mode* | H10 |
 
 **Benutzer** (Domäne oder lokal, **keine echten Personenkonten**):
 
@@ -32,8 +31,9 @@ Outlook muss für den Spike **nicht** installiert sein.
    Erwartet: `Gebaut: C:\PTO-Spike-src\out\SpoolProbe.exe`
 3. Als **pto-admin** in einer *erhöhten* PowerShell:
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\PTO-Spike-src\Setup-SpikeQueues.ps1 -IncludeVariantA -InstallRunKey
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\PTO-Spike-src\Setup-SpikeQueues.ps1 -IncludeVariantA -InstallRunKey -InstallCleanupTask
    ```
+   Auf VM-CLIENT genügt `Setup-SpikeQueues.ps1` ohne Schalter.
    Erwartet ist eine Tabelle mit drei Warteschlangen. `PDF an Outlook (Spike)` hat den Status *Paused*.
    → Ergebnis notieren, falls `Add-PrinterPort -Name NUL:` oder das Anhalten scheitert.
 4. In jeder Testsitzung (PowerShell genügt, **nicht erhöht**):
@@ -99,7 +99,7 @@ Jedes Kommando schreibt zusätzlich nach `%LOCALAPPDATA%\PTO-Spike\spike-log.csv
    **Erwartet:** je Benutzer `OK = 20`, kein `FAIL`. Jede `OK`-Zeile enthält `Marker im Inhalt=JA` und `Besitzer=<eigener Benutzer>`. Alle `probe-foreign`-Zeilen haben `DENIED`. Mit `& $P list` ist die Halte-Warteschlange am Ende leer.
 4. Zum Abschluss einmal mit 2 × `submit 50 --pages 10` wiederholen (Last und Zeiten).
 
-### T4 – Derselbe Benutzer in zwei Sitzungen (H7) · VM-RDS, nur wenn F2 relevant
+### T4 – Derselbe Benutzer in zwei Sitzungen (H7) · VM-RDS · **Pflicht** (F2 ist offen)
 
 1. Per GPO bzw. Registry vorübergehend **„Benutzer auf eine Remotedesktopsitzung beschränken“ = Deaktiviert**.
 2. pto-u1 meldet sich zweimal an (zwei RDP-Clients). In beiden Sitzungen `& $P process --minutes 10`.
@@ -119,15 +119,21 @@ Jedes Kommando schreibt zusätzlich nach `%LOCALAPPDATA%\PTO-Spike\spike-log.csv
    → Wurde überschrieben? Hängt der Auftrag mit Fehler?
 4. pto-u1 druckt zweimal direkt hintereinander → enthält `job.pdf` den ersten oder den zweiten Auftrag?
 
-### T6 – Windows Protected Print Mode (H10) · nur VM-WPP
+### T6 – Windows Protected Print Mode (H10) · VM-CLIENT · **Pflicht**
 
-Vorbereitung (Abschnitt 2) und T1 durchführen und notieren, an welcher Stelle es scheitert (Setup, Drucken, `read`, `render`).
+WPP ist laut Antwort auf F8 nur für Windows-11-Clients geplant, die RDS-Hosts betrifft es nicht.
+
+1. T1 auf VM-CLIENT **ohne** WPP abschließen (Baseline). Danach `Remove-SpikeQueues.ps1` ausführen.
+2. WPP per lokaler Gruppenrichtlinie einschalten (*Computerkonfiguration → Administrative Vorlagen → Drucker → „Windows-geschützten Druck konfigurieren“*, Bezeichnung **[ungetestet]**) und neu starten.
+3. Prüfen, ob „Microsoft Print to PDF“ noch vorhanden ist: `Get-Printer; Get-PrinterDriver`.
+4. `Setup-SpikeQueues.ps1` erneut ausführen und T1 wiederholen. Notieren, an welcher Stelle es scheitert: Port anlegen, Warteschlange anlegen, Anhalten, Drucken, `read`, `render`.
+5. WPP wieder ausschalten oder den Snapshot zurücksetzen.
 
 ### T7 – Autostart (H11) · VM-RDS
 
 Die Option `-InstallRunKey` aus dem Setup hat den Run-Eintrag gesetzt.
 
-1. pto-u1 meldet sich per **Vollbild-RDP** neu an. pto-u2 meldet sich, falls eingerichtet, per **RemoteApp** an.
+1. pto-u1 meldet sich per **Vollbild-RDP** neu an. Ein RemoteApp-Test entfällt, weil laut Antwort keine RemoteApps im Einsatz sind.
 2. In `%LOCALAPPDATA%\PTO-Spike\spike-log.csv` des jeweiligen Benutzers: Gibt es eine `whoami`-Zeile mit dem Anmeldezeitpunkt? (Ein kurz aufblitzendes Konsolenfenster ist im Spike normal.)
 
 ### T8 – Robustheit · VM-RDS als pto-u1
@@ -140,6 +146,23 @@ Die Option `-InstallRunKey` aus dem Setup hat den Run-Eintrag gesetzt.
    Danach wieder anhalten (`-MethodName Pause`).
 2. **Neustart mit wartendem Auftrag:** Eine Seite drucken, ohne `process`, und die VM neu starten. Danach `& $P list` → Ist der Auftrag noch da? Dann mit `& $P process --minutes 2` verarbeiten.
 3. **Großer Auftrag:** `& $P submit 1 --pages 200` mit laufendem `process` → Zeiten notieren.
+
+### T9 – Aufräum-Aufgabe als LOCAL SERVICE (F7) · VM-RDS
+
+Das Setup mit `-InstallCleanupTask` hat die Aufgabe `PTO-Spike-Cleanup` angelegt. Sie hat **keinen Trigger** und läuft nur manuell. Ausgeführt wird sie als LOCAL SERVICE mit eigener Task-SID, und nur diese SID hat „Dokumente verwalten“ auf der Halte-Warteschlange.
+
+1. pto-u1 und pto-u2 drucken je eine Seite auf **PDF an Outlook (Spike)**, **ohne** `process`. Danach mindestens 2 Minuten warten.
+2. Als pto-admin:
+   ```powershell
+   Start-ScheduledTask -TaskName PTO-Spike-Cleanup; Start-Sleep 15
+   Get-ScheduledTaskInfo -TaskName PTO-Spike-Cleanup | Select-Object LastRunTime, LastTaskResult
+   Get-Content C:\Windows\ServiceProfiles\LocalService\AppData\Local\PTO-Spike\spike-log.csv -Tail 10
+   ```
+   **Erwartet:** `LastTaskResult = 0`. Die `purge`-Zeile `START` nennt eine SID `S-1-5-87-…`, darauf folgen zwei `OK`-Zeilen (Aufträge von u1 und u2) und `SUMMARY geloescht=2 fehler=0`.
+3. pto-u1: `& $P list` → Halte-Warteschlange leer.
+4. **Gegenprobe:** pto-u1 führt selbst `& $P purge --older-than-minutes 0` aus, während ein Auftrag von pto-u2 wartet. **Erwartet:** `FAIL` für den fremden Auftrag (bestätigt H3 aus anderer Richtung).
+
+> Hinweis zur Sicherheit: „Dokumente verwalten“ erlaubt auch das **Lesen** fremder Aufträge. Die Task-SID ist aber nur im Token genau dieser Aufgabe enthalten, nicht in anderen LOCAL-SERVICE-Diensten. Die Aufgabe ruft nur `purge` mit festen Argumenten auf und liest keine Inhalte. Siehe Threat Model, TB7.
 
 ## 4. Was ich zurück brauche
 
@@ -163,8 +186,10 @@ Die Option `-InstallRunKey` aus dem Setup hat den Run-Eintrag gesetzt.
 | T4 Namespace-Squatting | | | |
 | T5 H9 Besitzer / Überschreiben | | | |
 | T6 H10 WPP | | | |
-| T7 H11 Vollbild / RemoteApp | | | |
+| T7 H11 Autostart Vollbild | | | |
 | T8 fortgesetzt / Neustart / groß | | | |
+| T9 Aufräum-Aufgabe LOCAL SERVICE | | | |
+| T9 Gegenprobe purge als Benutzer | | | |
 
 ## 5. Aufräumen
 
@@ -186,4 +211,5 @@ Die Option `-InstallRunKey` aus dem Setup hat den Run-Eintrag gesetzt.
 | H4 ❌ insgesamt | Rendern über die XPS-Print-API prüfen (offiziell „not supported“, daher nur nach Rücksprache) |
 | H7 ❌ (doppelte Verarbeitung) | Sitzungssperre überarbeiten (globaler, per ACL geschützter Mutex statt privatem Namespace). Betrifft nur F2. |
 | Speichern-Dialog erscheint in T1 | Port-Konfiguration der Halte-Warteschlange anpassen und erneut testen |
-| H10 ❌ | Nur relevant, wenn WPP geplant ist (F8). Dann Variante D (Print Support App) mittelfristig vormerken. |
+| H10 ❌ (C unter WPP nicht möglich) | Betrifft nur Win11-Clients. RDS-Hosts bleiben bei C. Für WPP-Clients bleiben CLI und „Senden an“ (Variante E, beschlossen) nutzbar. Für den Druckpfad auf WPP-Clients lege ich ein ADR zu Variante D (Print Support App) vor. |
+| T9 ❌ | Aufräumen nur durch den eigenen Agenten. Fremde Altaufträge räumt ein Admin auf, dazu eine Doku-Anleitung. |

@@ -43,6 +43,11 @@ if (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
     Write-Host "Run-Eintrag 'PTO-Spike' entfernt."
 }
 
+if (Get-ScheduledTask -TaskName 'PTO-Spike-Cleanup' -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName 'PTO-Spike-Cleanup' -Confirm:$false
+    Write-Host "Geplante Aufgabe 'PTO-Spike-Cleanup' entfernt."
+}
+
 if (Test-Path $InstallDir) {
     Remove-Item -Path $InstallDir -Recurse -Force
     Write-Host "'$InstallDir' entfernt."
